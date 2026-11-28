@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from shareomat.database.community import ensure_community_row_id
+from shareomat.database.setting_store import read_settings, write_setting
 from shareomat.database.sqlite import connect, now_iso
 from shareomat.models.contract import ContractSettings
 
@@ -41,12 +41,8 @@ def get_contract_settings(db_path: Path) -> ContractSettings:
     """Return the stored contract master data, falling back to defaults for unset keys."""
     defaults = ContractSettings()
     with connect(db_path) as conn:
-        rows = conn.execute(
-            f"SELECT setting_key, setting_value FROM settings WHERE setting_key IN "
-            f"({','.join('?' * len(_ALL_KEYS))})",
-            _ALL_KEYS,
-        ).fetchall()
-    stored = {r["setting_key"]: r["setting_value"] for r in rows}
+        rows = read_settings(conn, _ALL_KEYS)
+    stored = {key: row["setting_value"] for key, row in rows.items()}
     return ContractSettings(
         representative_name=stored.get(_KEY_REPRESENTATIVE_NAME, defaults.representative_name),
         representative_address_line=stored.get(
@@ -65,7 +61,6 @@ def save_contract_settings(db_path: Path, settings: ContractSettings) -> Contrac
     now = now_iso()
     with connect(db_path) as conn:
         with conn:
-            community_row_id = ensure_community_row_id(conn)
             for key, value in (
                 (_KEY_REPRESENTATIVE_NAME, settings.representative_name),
                 (_KEY_REPRESENTATIVE_ADDRESS_LINE, settings.representative_address_line),
@@ -75,13 +70,5 @@ def save_contract_settings(db_path: Path, settings: ContractSettings) -> Contrac
                 (_KEY_GRID_OPERATOR, settings.grid_operator),
                 (_KEY_DISTRIBUTION_METHOD, settings.distribution_method),
             ):
-                conn.execute(
-                    """
-                    INSERT INTO settings (community_id, setting_key, setting_value, updated_at)
-                    VALUES (?, ?, ?, ?)
-                    ON CONFLICT(community_id, setting_key)
-                    DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at
-                    """,
-                    (community_row_id, key, value, now),
-                )
+                write_setting(conn, key, value, now)
     return get_contract_settings(db_path)

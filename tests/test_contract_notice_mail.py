@@ -56,7 +56,7 @@ def v2(db, monkeypatch):  # noqa: F811
     """p2 and p3 signed v1; v2 is published, so both need a notice (synthetic data)."""
     v1 = _v1(db, monkeypatch)
     for p in ("p2", "p3"):
-        _sign(db, assign_contract(db, p, v1.id, v1.tariff_id, joined_at=date(2026, 1, 1)).id)
+        _sign(db, assign_contract(db, p, v1.id, joined_at=date(2026, 1, 1)).id)
     return _successor(db, monkeypatch, date(2026, 9, 1), date(2027, 6, 1))
 
 
@@ -403,7 +403,7 @@ def test_take_back_of_a_notice_that_is_not_recorded_is_refused(db, web):  # noqa
 def consent_version(db, monkeypatch, tmp_path, smtp_server, fake_pdf):  # noqa: F811
     v1 = _v1(db, monkeypatch)
     for p in ("p2", "p3"):
-        _sign(db, assign_contract(db, p, v1.id, v1.tariff_id, joined_at=date(2026, 1, 1)).id)
+        _sign(db, assign_contract(db, p, v1.id, joined_at=date(2026, 1, 1)).id)
     version = _successor(db, monkeypatch, date(2026, 9, 1), date(2027, 6, 1), consent_of_all=True)
     _register(db, tmp_path)
     return version

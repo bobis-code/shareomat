@@ -15,19 +15,15 @@ Part of:
 
 from __future__ import annotations
 
-from datetime import date
-
 from shareomat.database.community import save_community
 from shareomat.database.config_builder import get_setup_status
 from shareomat.database.meters import create_meter, list_meters
 from shareomat.database.participants import create_participant, list_participants
-from shareomat.database.tariffs import create_tariff
 from shareomat.leg_const import METER_ROLE_PRODUCER_CONSUMER
 from shareomat.models.community import Community
 from shareomat.models.meter import Meter
 from shareomat.models.participant import Participant
-from shareomat.models.tariff import Tariff
-from shareomat.web.rendering import FormError, RequestContext, form_decimal, form_required, render_page
+from shareomat.web.rendering import FormError, RequestContext, form_required, render_page
 from shareomat.web.state import get_state
 
 
@@ -43,7 +39,11 @@ def handle_get(ctx: RequestContext) -> str:
 
 
 def handle_post(ctx: RequestContext) -> str | None:
-    """Create the community, first participant, first meter, or first tariff, per wizard step."""
+    """Create the community, first participant or first meter, per wizard step.
+
+    The LEG price is not entered here: since schema 19 it exists only in the
+    published contract (ADR-0012 pt. 2), step 4 links to "Vertrag".
+    """
     step = ctx.form.get("step", "")
 
     if step == "community":
@@ -75,16 +75,6 @@ def handle_post(ctx: RequestContext) -> str | None:
         except ValueError as exc:
             raise FormError(str(exc))
         get_state().set_flash("Messpunkt angelegt.", ok=True)
-        return None
-
-    if step == "tariff":
-        create_tariff(ctx.db_path, Tariff(
-            local_rate_chf_kwh=form_decimal(ctx, "local_rate_chf_kwh", label="Lokaltarif"),
-            grid_rate_chf_kwh=form_decimal(ctx, "grid_rate_chf_kwh", label="Netztarif"),
-            feed_in_rate_chf_kwh=form_decimal(ctx, "feed_in_rate_chf_kwh", label="Einspeisetarif"),
-            valid_from=date.today(),
-        ))
-        get_state().set_flash("Tarif angelegt.", ok=True)
         return None
 
     raise FormError("Unbekannter Einrichtungsschritt.")

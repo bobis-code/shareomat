@@ -13,6 +13,7 @@ from shareomat.database.consumption_forecasts import (
     save_consumption_forecast,
 )
 from shareomat.database.sqlite import init_db
+from shareomat.sparkplug.coordinator_store import init_coordinator_db
 from shareomat.models.forecast import ConsumptionForecastPoint
 
 
@@ -20,6 +21,7 @@ from shareomat.models.forecast import ConsumptionForecastPoint
 def db_path(tmp_path):
     path = tmp_path / "shareomat.db"
     init_db(path)
+    init_coordinator_db(path)
     return path
 
 

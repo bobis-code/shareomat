@@ -35,10 +35,15 @@ NEXT_DAY = DAY + timedelta(days=1)
 def _join(db, participant_id: str, day: date) -> None:
     """Membership from `day` (as "Beitritt per" under Vertrag)."""
     with sqlite3.connect(db) as conn:
-        conn.execute("INSERT INTO memberships (participant_id, joined_at, created_at, updated_at) "
-                     "SELECT id, ?, '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00' FROM participants "
-                     "WHERE participant_id = ?",
-                     (day.isoformat(), participant_id))
+        # The test price of the fixture already made everyone a member (tests/contract_price.py): set the join date.
+        changed = conn.execute("UPDATE memberships SET joined_at = ? WHERE participant_id = "
+                               "(SELECT id FROM participants WHERE participant_code = ?)",
+                               (day.isoformat(), participant_id)).rowcount
+        if not changed:
+            conn.execute("INSERT INTO memberships (community_id, participant_id, joined_at, created_at, updated_at) "
+                         "SELECT community_id, id, ?, '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00' "
+                         "FROM participants WHERE participant_code = ?", (day.isoformat(), participant_id))
+    conn.close()
 
 
 @pytest.fixture(autouse=True)
@@ -238,7 +243,7 @@ def test_origin_keeps_a_plausibilised_value_against_a_later_temporary_one(leg):
 def test_sums_page_links_every_number_to_the_values(leg):
     db, _, tmp = leg
     with sqlite3.connect(db) as conn:
-        conn.execute("UPDATE participants SET label = '<b>Haus</b>' WHERE participant_id = 'test-load'")
+        conn.execute("UPDATE participants SET label = '<b>Haus</b>' WHERE participant_code = 'test-load'")
     _import(db, tmp, "e66.xml", _official_day())
     html = analysis.handle_get(_get("sums", zeitraum="monat", datum="2026-12-15"))
     assert "Dezember 2026" in html and "192.000" in html and "Di 01.12.2026" in html

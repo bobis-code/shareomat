@@ -92,6 +92,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0013](ADR-0013-fehlende-viertelstunden-und-freigabe-mit-begruendung.md) —
   Fehlende Viertelstunden werden für die ganze LEG nicht abgerechnet; Freigabe mit Begründung ist
   verrechenbar, Versand nur von Hand
+* [ADR-0014](ADR-0014-schema-19-umsetzung.md) —
+  Schema 19: Zuordnung mit Zeitraum am Teilnehmer, Preis nur aus dem Vertrag, selbstprüfende
+  Migration mit Wartungsmodus
 
 ## Verbindlichkeit
 

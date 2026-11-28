@@ -4,8 +4,10 @@ File: shareomat/database/yaml_import.py
 
 Purpose:
     One-time import of a pre-existing leg_config.yaml (community,
-    participants, meters, tariffs) into SQLite, for installations that
-    were set up before the admin database existed.
+    participants, meters) into SQLite, for installations that were set up
+    before the admin database existed. Prices of such a file are not taken
+    over: since schema 19 the LEG price exists only in the published
+    contract (ADR-0012 pt. 2).
 
 Part of:
     Shareomat — Swiss LEG/ZEV Settlement Engine
@@ -31,11 +33,9 @@ import yaml
 from shareomat.database.community import get_community, save_community
 from shareomat.database.meters import create_meter
 from shareomat.database.participants import create_participant
-from shareomat.database.tariffs import create_tariff
 from shareomat.models.community import Community
 from shareomat.models.meter import Meter
 from shareomat.models.participant import Participant
-from shareomat.models.tariff import Tariff
 
 logger = logging.getLogger(__name__)
 
@@ -92,18 +92,12 @@ def import_legacy_yaml_if_empty(db_path: Path, yaml_path: Path) -> bool:
             active=bool(m.get("active", True)),
         ))
 
-    tariffs_raw = raw.get("tariffs")
-    if tariffs_raw:
-        create_tariff(db_path, Tariff(
-            local_rate_chf_kwh=_decimal(tariffs_raw.get("local_rate_chf_kwh", 0)),
-            grid_rate_chf_kwh=_decimal(tariffs_raw.get("grid_rate_chf_kwh", 0)),
-            feed_in_rate_chf_kwh=_decimal(tariffs_raw.get("feed_in_rate_chf_kwh", 0)),
-            name="Import",
-            valid_from=date.today(),
-        ))
+    if raw.get("tariffs"):
+        logger.warning("Legacy import: the prices in leg_config.yaml are not taken over; "
+                       "enter and publish them as a contract version")
 
     logger.info(
-        "Legacy import complete: %d participant(s), %d meter(s), tariff=%s",
-        len(participants_raw), len(raw.get("meters") or []), "yes" if tariffs_raw else "no",
+        "Legacy import complete: %d participant(s), %d meter(s)",
+        len(participants_raw), len(raw.get("meters") or []),
     )
     return True

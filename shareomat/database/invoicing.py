@@ -294,7 +294,7 @@ def sample_document(db_path: Path, doc_type: str, render: Renderer, *, today: da
     item = SimpleNamespace(local_received_kwh=kwh if is_invoice else Decimal(0), charge_chf=amount if is_invoice else 0,
                            local_supplied_kwh=Decimal(0) if is_invoice else kwh, credit_chf=0 if is_invoice else amount)
     community = get_community(db_path)
-    run = SimpleNamespace(period_start=period_start, period_end=period_end, tariff_name="Muster",
+    run = SimpleNamespace(period_start=period_start, period_end=period_end, price_label="Muster",
                           community_name=community.name if community else "")
     creditor = _creditor(db_path, today, period_start, period_end)
     profile = get_payment_profile(db_path)
@@ -352,7 +352,7 @@ _DOC_SELECT = """
     FROM billing_documents d
     JOIN billing_runs br ON br.id = d.billing_run_id
     JOIN billing_periods bp ON bp.id = br.billing_period_id
-    LEFT JOIN billing_records r ON r.billing_run_id = d.billing_run_id AND r.participant_id = d.participant_id
+    LEFT JOIN billing_records r ON r.id = d.billing_record_id
     LEFT JOIN billing_documents rep ON rep.id = d.replaces_document_id
 """
 
@@ -398,7 +398,7 @@ def _row_to_document(row) -> BillingDocument:
     is_invoice = row["doc_type"] == DOC_TYPE_INVOICE
     kwh = row["rec_received"] if is_invoice else row["rec_supplied"]
     return BillingDocument(
-        id=row["id"], billing_run_id=row["billing_run_id"], participant_id=row["participant_id"],
+        id=row["id"], billing_run_id=row["billing_run_id"], participant_id=row["participant_code_snapshot"],
         doc_type=row["doc_type"], number=row["number"], status=row["status"], amount_chf=Decimal(row["amount_chf"]),
         issue_date=str_to_date(row["issue_date"]), due_date=str_to_date(row["due_date"]),
         recipient_label=row["recipient_label"], recipient_email=row["recipient_email"],
@@ -470,9 +470,9 @@ def _next_number(conn, prefix: str, year: int) -> str:
 def _recipients(conn, run_id: int) -> dict[str, dict]:
     """Recipients as frozen when the billing draft was saved (participant_id -> label/address/e-mail)."""
     result = {}
-    for r in conn.execute("SELECT participant_id, recipient_snapshot FROM billing_records WHERE billing_run_id = ?",
-                          (run_id,)):
-        result[r["participant_id"]] = json.loads(r["recipient_snapshot"]) if r["recipient_snapshot"] else {}
+    for r in conn.execute("SELECT participant_code_snapshot, recipient_snapshot FROM billing_records "
+                          "WHERE billing_run_id = ?", (run_id,)):
+        result[r["participant_code_snapshot"]] = json.loads(r["recipient_snapshot"]) if r["recipient_snapshot"] else {}
     return result
 
 
@@ -534,9 +534,9 @@ def issue_problems(db_path: Path, run_id: int, *, today: date | None = None, inc
     problems.extend(money_balance_problems(run, detail.line_items))
     with connect(db_path) as conn:
         recipients = _recipients(conn, run_id)
-        open_storno = {r["participant_id"]: r["number"] for r in conn.execute(
+        open_storno = {r["participant_code_snapshot"]: r["number"] for r in conn.execute(
             """
-            SELECT d.participant_id, d.number FROM billing_documents d
+            SELECT d.participant_code_snapshot, d.number FROM billing_documents d
             WHERE d.billing_run_id = ? AND d.status = ? AND d.cancel_number IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM document_deliveries x
                               WHERE x.document_id = d.id AND x.item = 'cancellation' AND x.status = 'sent')
@@ -570,8 +570,9 @@ def recipient_changes(db_path: Path, run_id: int) -> list[str]:
     with connect(db_path) as conn:
         frozen = _recipients(conn, run_id)
         for pid, snap in sorted(frozen.items()):
-            row = conn.execute("SELECT label, email, address_line, postal_code, city FROM participants "
-                               "WHERE participant_id = ?", (pid,)).fetchone()
+            row = conn.execute("SELECT p.label, p.email, p.address_line, p.postal_code, p.city FROM billing_records r "
+                               "JOIN participants p ON p.id = r.participant_id "
+                               "WHERE r.billing_run_id = ? AND r.participant_code_snapshot = ?", (run_id, pid)).fetchone()
             if row is None or not snap:
                 continue
             diff = [label for key, label in fields.items() if (row[key] or "") != (snap.get(key) or "")]
@@ -600,11 +601,11 @@ def _planned_documents(db_path: Path, run_id: int, render: Renderer, today: date
     ready = payment_profile_status(db_path) == PROFILE_READY
     community = get_community(db_path)
     recipients = _recipients(conn, run_id)
-    active = {r["participant_id"] for r in conn.execute(
-        "SELECT participant_id FROM billing_documents WHERE billing_run_id = ? AND status != ?",
+    active = {r["participant_code_snapshot"] for r in conn.execute(
+        "SELECT participant_code_snapshot FROM billing_documents WHERE billing_run_id = ? AND status != ?",
         (run_id, DOC_STATUS_CANCELLED))}
-    replaced = {r["participant_id"]: (r["id"], r["number"], r["cancel_number"]) for r in conn.execute(
-        "SELECT id, participant_id, number, cancel_number FROM billing_documents "
+    replaced = {r["participant_code_snapshot"]: (r["id"], r["number"], r["cancel_number"]) for r in conn.execute(
+        "SELECT id, participant_code_snapshot, number, cancel_number FROM billing_documents "
         "WHERE billing_run_id = ? AND status = ? ORDER BY id", (run_id, DOC_STATUS_CANCELLED))}
     counters: dict[str, int] = {}
     planned = []
@@ -662,8 +663,8 @@ def preview_documents(db_path: Path, run_id: int, render: Renderer, *, today: da
 def missing_documents(db_path: Path, run_id: int) -> tuple[int, int]:
     """(issued, still missing) documents of a run — zero balances need none."""
     with connect(db_path) as conn:
-        issued = {r["participant_id"] for r in conn.execute(
-            "SELECT participant_id FROM billing_documents WHERE billing_run_id = ? AND status != ?",
+        issued = {r["participant_code_snapshot"] for r in conn.execute(
+            "SELECT participant_code_snapshot FROM billing_documents WHERE billing_run_id = ? AND status != ?",
             (run_id, DOC_STATUS_CANCELLED))}
     billable = {i.participant_id for i in get_billing_run(db_path, run_id).line_items if _billable(i)}
     return len(issued), len(billable - issued)
@@ -698,16 +699,24 @@ def issue_documents(db_path: Path, run_id: int, render: Renderer, *, today: date
                 "qr_render_version": QR_RENDER_VERSION if p["qr_payload"] else "", "qr_iban_snapshot": p["qr_iban"],
                 "qr_account_holder_snapshot": p["qr_payee"], "payment_profile_version": p["profile_version"],
             })
+            # The document belongs to the line item (billing record) it bills; the participant by internal id,
+            # the code as billed (schema 19, ADR-0012 pt. 5).
+            owner = conn.execute("SELECT participant_id FROM billing_records WHERE id = ? AND billing_run_id = ?",
+                                 (p["item"].id, run_id)).fetchone()
+            if owner is None:
+                raise InvoicingError(f"Abrechnungszeile von {p['item'].participant_label} wurde nicht gefunden.")
             cur = conn.execute(
                 """
-                INSERT INTO billing_documents (billing_run_id, participant_id, doc_type, number, status,
+                INSERT INTO billing_documents (billing_run_id, billing_record_id, participant_id,
+                    participant_code_snapshot, doc_type, number, status,
                     amount_chf, issue_date, due_date, recipient_label, recipient_email, recipient_address,
                     replaces_document_id, contract_versions, snapshot_html, snapshot_sha256,
                     qr_payload, qr_reference, qr_reference_type, qr_render_version, qr_iban_snapshot,
                     qr_account_holder_snapshot, payment_profile_version, record_sha256, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (run_id, p["item"].participant_id, p["doc_type"], p["number"], DOC_STATUS_ISSUED, str(p["amount"]),
+                (run_id, p["item"].id, owner["participant_id"], p["item"].participant_id, p["doc_type"], p["number"],
+                 DOC_STATUS_ISSUED, str(p["amount"]),
                  date_to_str(today), date_to_str(p["due"]), p["recipient"].get("label", ""),
                  p["recipient"].get("email", ""), p["address"], p["replaces_id"], p["contract_versions"],
                  p["html"], record["snapshot_sha256"], p["qr_payload"], p["qr_reference"], p["qr_reference_type"],

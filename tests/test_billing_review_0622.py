@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from shareomat.database import billing
-from shareomat.database.tariffs import create_tariff
+from tests.contract_price import publish_price, remove_contracts
 from shareomat.models.tariff import Tariff
 from tests.sdat_fixtures import CONSUMER, PRODUCER, Document, leg_day
 from tests.test_sdat_import_and_billing import (  # noqa: F401  (leg is a fixture)
@@ -37,7 +37,7 @@ def _issues(preview, text):
 def test_review_example_is_not_rounded_twice(leg):
     """0.045 kWh x 0.111 CHF = 0.004995 CHF: 0.00 on the invoice, not 0.0050 -> 0.01."""
     db, runtime, tmp = leg
-    create_tariff(db, Tariff(local_rate_chf_kwh=Decimal("0.111"), grid_rate_chf_kwh=Decimal("0"),
+    publish_price(db, Tariff(local_rate_chf_kwh=Decimal("0.111"), grid_rate_chf_kwh=Decimal("0"),
                              feed_in_rate_chf_kwh=Decimal("0.111"), valid_from=DAY, name="Review"))
     local = ["0.045"] + ["0.000"] * (SLOTS - 1)
     series = leg_day(["2.000"] * SLOTS, local, ["3.000"] * SLOTS, local)
@@ -135,8 +135,9 @@ def test_prosumer_with_two_metering_points_gets_both_lines(leg):
     """SDAT-CH allows a participant's flows under two metering point ids: both are one participant."""
     db, runtime, tmp = leg
     with sqlite3.connect(db) as conn:
-        conn.execute("UPDATE meters SET participant_id = (SELECT participant_id FROM meters WHERE meter_id = ?) "
-                     "WHERE meter_id = ?", (CONSUMER, PRODUCER))
+        conn.execute("UPDATE meter_assignments SET participant_id = (SELECT a.participant_id FROM meter_assignments a "
+                     "JOIN meters m ON m.id = a.meter_id WHERE m.mpid = ?) "
+                     "WHERE meter_id = (SELECT id FROM meters WHERE mpid = ?)", (CONSUMER, PRODUCER))
     _import(db, tmp, "month.xml", _official_day())
     preview = _preview(db, runtime)
     [line] = preview.line_items
@@ -166,6 +167,7 @@ def test_official_leg_energy_before_the_confirmed_start_blocks(leg, monkeypatch)
             return date(2025, 1, 1)
 
     monkeypatch.setattr(contract_versions_module, "date", _Today)
+    remove_contracts(db)                              # this test publishes its own contract
     version = publish_version(db, save_draft_version(db, ContractVersion(
         community_id="", version=0, status="draft", contract_text_snapshot="<p>Vertrag</p>",
         local_rate_chf_kwh=Decimal("0.10"), feed_in_rate_chf_kwh=Decimal("0.10"), grid_operator="Test-VNB",
@@ -174,7 +176,7 @@ def test_official_leg_energy_before_the_confirmed_start_blocks(leg, monkeypatch)
         representative_email="vertretung@example.ch", valid_from=date(2026, 1, 1))).id)
     monkeypatch.setattr(contract_versions_module, "date", date)
     for pid in ("test-load", "test-pv"):
-        assignment = assign_contract(db, pid, version.id, version.tariff_id, joined_at=date(2026, 1, 1))
+        assignment = assign_contract(db, pid, version.id, joined_at=date(2026, 1, 1))
         mark_accepted(db, assignment.id, date(2025, 12, 1), method="paper", signed_by="Test",
                       paper_location="Ordner 1")
     _import(db, tmp, "month.xml", _official_day())

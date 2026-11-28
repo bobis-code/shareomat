@@ -14,7 +14,7 @@ from shareomat.database.community import save_community
 from shareomat.database.meters import create_meter
 from shareomat.database.participants import create_participant
 from shareomat.database.sqlite import init_db
-from shareomat.database.tariffs import create_tariff
+from tests.contract_price import publish_price
 from shareomat.leg_const import (
     METER_ROLE_CONSUMER,
     METER_ROLE_PRODUCER,
@@ -54,7 +54,7 @@ def runtime(tmp_path, db_path):
     create_participant(db_path, Participant("cons_a", "Consumer A"))
     create_meter(db_path, Meter(mpid(1), "solar", "PV Meter", METER_ROLE_PRODUCER))
     create_meter(db_path, Meter(mpid(2), "cons_a", "Meter A", METER_ROLE_CONSUMER))
-    create_tariff(db_path, Tariff(
+    publish_price(db_path, Tariff(
         local_rate_chf_kwh=Decimal("0.12"), grid_rate_chf_kwh=Decimal("0.28"),
         feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
     ))

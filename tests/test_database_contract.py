@@ -172,12 +172,13 @@ def test_publish_rejects_missing_valid_from(db_path):
         publish_version(db_path, v.id)
 
 
-def test_first_publish_without_existing_tariff_starts_grid_rate_at_zero(db_path):
-    """Founding the LEG must not require a hand-made base tariff (grid_rate is informational only)."""
+def test_first_publish_needs_no_tariff_and_its_price_is_the_contract_price(db_path):
+    """Since schema 19 the LEG price exists only in the contract (ADR-0012 pt. 2): no tariff row at all."""
     v = save_draft_version(db_path, _draft(valid_from=date(2030, 1, 1)))
-    published = publish_version(db_path, v.id)
-    from shareomat.database.tariffs import get_tariff
-    assert get_tariff(db_path, published.tariff_id).grid_rate_chf_kwh == Decimal("0")
+    publish_version(db_path, v.id)
+    price = get_tariff_for_date(db_path, date(2030, 1, 1))
+    assert price.id == v.id and price.local_rate_chf_kwh == v.local_rate_chf_kwh
+    assert price.grid_rate_chf_kwh == Decimal("0")
 
 
 def test_founding_contract_can_start_next_month_without_notice_period(db_path, monkeypatch):
@@ -200,35 +201,21 @@ def test_change_after_founding_still_needs_notice_period(db_path, monkeypatch):
         publish_version(db_path, v2.id)
 
 
-def test_publish_accepts_sufficient_notice_and_creates_tariff(db_path, monkeypatch):
-    from shareomat.database.tariffs import create_tariff
-    from shareomat.models.tariff import Tariff
-    create_tariff(db_path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
-    ))
+def test_publish_accepts_sufficient_notice_and_sets_the_price(db_path, monkeypatch):
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2026, 1, 1)))
     v = save_draft_version(db_path, _draft(
         valid_from=date(2026, 5, 1), price_notice_period_months=4, local_rate_chf_kwh=Decimal("0.11"),
     ))
     published = publish_version(db_path, v.id)
     assert published.status == "published"
-    assert published.tariff_id is not None
 
     tariff = get_tariff_for_date(db_path, date(2026, 5, 1))
     assert tariff is not None
     assert tariff.local_rate_chf_kwh == Decimal("0.11")
-    assert tariff.grid_rate_chf_kwh == Decimal("0.28")  # carried over from the existing tariff
     assert tariff.name == f"Vertrag v{v.version}"
 
 
 def test_publish_second_version_closes_out_prior_tariff_and_version(db_path, monkeypatch):
-    from shareomat.database.tariffs import create_tariff
-    from shareomat.models.tariff import Tariff
-    create_tariff(db_path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
-    ))
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2025, 1, 1)))
     v1 = save_draft_version(db_path, _draft(text="<p>v1</p>", valid_from=date(2026, 1, 1)))
     v1_published = publish_version(db_path, v1.id)
@@ -253,12 +240,6 @@ def test_publish_second_version_closes_out_prior_tariff_and_version(db_path, mon
 
 
 def test_publish_only_allowed_for_drafts(db_path, monkeypatch):
-    from shareomat.database.tariffs import create_tariff
-    from shareomat.models.tariff import Tariff
-    create_tariff(db_path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
-    ))
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2025, 1, 1)))
     v = save_draft_version(db_path, _draft(valid_from=date(2026, 1, 1)))
     publish_version(db_path, v.id)
@@ -270,12 +251,6 @@ def test_publish_only_allowed_for_drafts(db_path, monkeypatch):
 
 
 def test_withdraw_scheduled_version_reverts_to_draft_and_restores_prior(db_path, monkeypatch):
-    from shareomat.database.tariffs import create_tariff
-    from shareomat.models.tariff import Tariff
-    create_tariff(db_path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
-    ))
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2025, 1, 1)))
     v1 = save_draft_version(db_path, _draft(text="<p>v1</p>", valid_from=date(2026, 1, 1)))
     publish_version(db_path, v1.id)
@@ -289,7 +264,6 @@ def test_withdraw_scheduled_version_reverts_to_draft_and_restores_prior(db_path,
     monkeypatch.setattr(contract_versions_module, "date", date)  # back to the real calendar for the withdraw call itself
     withdrawn = withdraw_version(db_path, v2_published.id)
     assert withdrawn.status == "draft"
-    assert withdrawn.tariff_id is None
     assert withdrawn.supersedes_version_id is None
 
     v1_after = get_contract_version(db_path, v1.id)
@@ -299,12 +273,6 @@ def test_withdraw_scheduled_version_reverts_to_draft_and_restores_prior(db_path,
 
 
 def test_withdraw_rejects_already_effective_version(db_path, monkeypatch):
-    from shareomat.database.tariffs import create_tariff
-    from shareomat.models.tariff import Tariff
-    create_tariff(db_path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
-    ))
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2020, 1, 1)))
     v = save_draft_version(db_path, _draft(valid_from=date(2020, 6, 1)))
     published = publish_version(db_path, v.id)
@@ -324,15 +292,6 @@ def test_withdraw_rejects_drafts(db_path):
 
 
 def test_end_contract_sets_valid_until_without_deleting(db_path, monkeypatch):
-    from shareomat.database.tariffs import create_tariff
-    from shareomat.models.tariff import Tariff
-    # This base tariff only exists to give publish_version() a grid_rate_chf_kwh to
-    # inherit — closed out before the contract's own valid_from so it can't resurface
-    # as a fallback later and mask the "no tariff after end_contract()" assertion below.
-    create_tariff(db_path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1), valid_until=date(2020, 5, 31),
-    ))
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2020, 1, 1)))
     v = save_draft_version(db_path, _draft(valid_from=date(2020, 6, 1)))
     published = publish_version(db_path, v.id)
@@ -355,12 +314,6 @@ def test_end_contract_rejects_drafts_and_future_versions(db_path):
 
 
 def test_get_contract_version_for_date_resolves_active_vs_scheduled(db_path, monkeypatch):
-    from shareomat.database.tariffs import create_tariff
-    from shareomat.models.tariff import Tariff
-    create_tariff(db_path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
-    ))
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2025, 1, 1)))
     v1 = save_draft_version(db_path, _draft(text="<p>v1</p>", valid_from=date(2026, 1, 1)))
     publish_version(db_path, v1.id)
@@ -376,12 +329,6 @@ def test_get_contract_version_for_date_resolves_active_vs_scheduled(db_path, mon
 
 
 def test_get_latest_relevant_version_ignores_dates(db_path, monkeypatch):
-    from shareomat.database.tariffs import create_tariff
-    from shareomat.models.tariff import Tariff
-    create_tariff(db_path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
-    ))
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2025, 1, 1)))
     v1 = save_draft_version(db_path, _draft(valid_from=date(2026, 1, 1)))
     publish_version(db_path, v1.id)
@@ -404,12 +351,6 @@ def test_list_contract_versions_newest_first(db_path):
 
 
 def test_price_only_change_requires_price_notice_period(db_path, monkeypatch):
-    from shareomat.database.tariffs import create_tariff
-    from shareomat.models.tariff import Tariff
-    create_tariff(db_path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
-    ))
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2025, 1, 1)))
     v1 = save_draft_version(db_path, _draft(
         valid_from=date(2026, 1, 1), price_notice_period_months=4, contract_notice_period_months=6,
@@ -426,12 +367,6 @@ def test_price_only_change_requires_price_notice_period(db_path, monkeypatch):
 
 
 def test_master_data_change_requires_contract_notice_period(db_path, monkeypatch):
-    from shareomat.database.tariffs import create_tariff
-    from shareomat.models.tariff import Tariff
-    create_tariff(db_path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
-    ))
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2025, 1, 1)))
     v1 = save_draft_version(db_path, _draft(
         valid_from=date(2026, 1, 1), price_notice_period_months=4, contract_notice_period_months=6,
@@ -552,15 +487,14 @@ def test_withdraw_with_signatures_archives_and_allows_corrected_founding_version
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2026, 10, 26)))
     create_participant(db_path, Participant("p1", "Haus 1"))
     v1 = publish_version(db_path, save_draft_version(db_path, _draft(valid_from=date(2026, 11, 1))).id)
-    a = assign_contract(db_path, "p1", v1.id, v1.tariff_id, joined_at=date(2026, 11, 1))
+    a = assign_contract(db_path, "p1", v1.id, joined_at=date(2026, 11, 1))
     mark_accepted(db_path, a.id, date(2026, 10, 26), method="paper", signed_by="Haus 1")
 
     archived = withdraw_version(db_path, v1.id)
     assert archived.status == "withdrawn"
     assert archived.text_sha256 == v1.text_sha256                       # text + hash kept as evidence
     assert get_assignment(db_path, a.id).accepted_at == date(2026, 10, 26)  # signature kept
-    from shareomat.database.tariffs import get_tariff
-    assert get_tariff(db_path, v1.tariff_id).active is False             # never billed
+    assert get_tariff_for_date(db_path, date(2026, 11, 1)) is None      # a withdrawn version is no price
 
     v2 = publish_version(db_path, save_draft_version(db_path, _draft(
         valid_from=date(2026, 11, 1), local_rate_chf_kwh=Decimal("0.105"))).id)  # founding again, no notice period
@@ -573,7 +507,7 @@ def test_amendment_with_consent_of_all_needs_no_notice_period(db_path, monkeypat
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2026, 10, 26)))
     create_participant(db_path, Participant("p1", "Haus 1"))
     v1 = publish_version(db_path, save_draft_version(db_path, _draft(valid_from=date(2026, 11, 1))).id)
-    a = assign_contract(db_path, "p1", v1.id, v1.tariff_id, joined_at=date(2026, 11, 1))
+    a = assign_contract(db_path, "p1", v1.id, joined_at=date(2026, 11, 1))
     mark_accepted(db_path, a.id, date(2026, 10, 26), method="paper", signed_by="Haus 1")
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2026, 11, 10)))  # v1 now in force
 
@@ -623,7 +557,7 @@ def test_carried_member_keeps_original_signed_version(db_path, monkeypatch):
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2026, 10, 26)))
     create_participant(db_path, Participant("p1", "Haus 1"))
     v1 = publish_version(db_path, save_draft_version(db_path, _draft(valid_from=date(2026, 11, 1))).id)
-    a1 = assign_contract(db_path, "p1", v1.id, v1.tariff_id, joined_at=date(2026, 11, 1))
+    a1 = assign_contract(db_path, "p1", v1.id, joined_at=date(2026, 11, 1))
     mark_accepted(db_path, a1.id, date(2026, 10, 26), method="paper", signed_by="Haus 1")
     v2 = publish_version(db_path, save_draft_version(db_path, _draft(
         valid_from=date(2027, 3, 1), local_rate_chf_kwh=Decimal("0.12"))).id)
@@ -656,7 +590,7 @@ def test_mark_notified_leaves_accepted_at_untouched(db_path, monkeypatch):
     create_participant(db_path, Participant("p1", "Haus 1"))
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2025, 1, 1)))
     v1 = publish_version(db_path, save_draft_version(db_path, _draft(valid_from=date(2026, 1, 1))).id)
-    signed = assign_contract(db_path, "p1", v1.id, v1.tariff_id, joined_at=date(2026, 1, 1))
+    signed = assign_contract(db_path, "p1", v1.id, joined_at=date(2026, 1, 1))
     mark_accepted(db_path, signed.id, date(2025, 12, 1))
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2026, 9, 1)))
     v2 = publish_version(db_path, save_draft_version(db_path, _draft(valid_from=date(2027, 6, 1),
@@ -710,12 +644,6 @@ def test_get_assignment_returns_none_for_unknown_id(db_path):
 
 
 def test_publish_carries_forward_active_participants_resetting_notified_at(db_path, monkeypatch):
-    from shareomat.database.tariffs import create_tariff
-    from shareomat.models.tariff import Tariff
-    create_tariff(db_path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
-    ))
     create_participant(db_path, Participant("p1", "Haus 1"))
     create_participant(db_path, Participant("p2", "Haus 2"))
 
@@ -723,9 +651,9 @@ def test_publish_carries_forward_active_participants_resetting_notified_at(db_pa
     v1 = save_draft_version(db_path, _draft(valid_from=date(2026, 1, 1)))
     v1_published = publish_version(db_path, v1.id)
 
-    a1 = assign_contract(db_path, "p1", v1_published.id, v1_published.tariff_id, joined_at=date(2026, 1, 1))
+    a1 = assign_contract(db_path, "p1", v1_published.id, joined_at=date(2026, 1, 1))
     mark_accepted(db_path, a1.id, date(2026, 1, 1))
-    a2 = assign_contract(db_path, "p2", v1_published.id, v1_published.tariff_id, joined_at=date(2026, 1, 1))
+    a2 = assign_contract(db_path, "p2", v1_published.id, joined_at=date(2026, 1, 1))
     mark_accepted(db_path, a2.id, date(2026, 1, 1))
     record_departure(db_path, a2.id, date(2026, 12, 31))  # p2 leaves before v2 takes over
 
@@ -743,18 +671,12 @@ def test_publish_carries_forward_active_participants_resetting_notified_at(db_pa
 
 
 def test_withdraw_deletes_carried_forward_participant_assignments(db_path, monkeypatch):
-    from shareomat.database.tariffs import create_tariff
-    from shareomat.models.tariff import Tariff
-    create_tariff(db_path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
-    ))
     create_participant(db_path, Participant("p1", "Haus 1"))
 
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2025, 1, 1)))
     v1 = save_draft_version(db_path, _draft(valid_from=date(2026, 1, 1)))
     v1_published = publish_version(db_path, v1.id)
-    a1 = assign_contract(db_path, "p1", v1_published.id, v1_published.tariff_id, joined_at=date(2026, 1, 1))
+    a1 = assign_contract(db_path, "p1", v1_published.id, joined_at=date(2026, 1, 1))
     mark_accepted(db_path, a1.id, date(2026, 1, 1))
 
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2026, 9, 1)))

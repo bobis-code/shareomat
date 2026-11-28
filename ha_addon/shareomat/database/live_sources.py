@@ -60,10 +60,13 @@ _METRIC_IMPORT = "Market/ImportPowerNow"
 _METRIC_EXPORT = "Market/ExportPowerNow"
 
 _SELECT = """
-    SELECT s.*, m.meter_id AS meter_business_id, p.participant_id AS participant_business_id
+    SELECT s.*, m.mpid AS meter_business_id, p.participant_code AS participant_business_id
     FROM live_sources s
     JOIN meters m ON m.id = s.meter_id
-    LEFT JOIN participants p ON p.id = m.participant_id
+    LEFT JOIN meter_assignments a ON a.meter_id = m.id
+         AND (a.valid_from IS NULL OR a.valid_from <= date('now', 'localtime'))
+         AND (a.valid_until IS NULL OR a.valid_until >= date('now', 'localtime'))
+    LEFT JOIN participants p ON p.id = a.participant_id
 """
 
 
@@ -204,7 +207,9 @@ def _validated_config(adapter: str, mode: str, config: dict | None) -> dict:
 
 
 def _meter_row(conn: sqlite3.Connection, meter_id: str) -> sqlite3.Row:
-    row = conn.execute("SELECT id, role FROM meters WHERE meter_id = ?", (meter_id,)).fetchone()
+    row = conn.execute(
+        "SELECT id, role FROM meters WHERE mpid = ? AND community_id = (SELECT id FROM communities ORDER BY id LIMIT 1)",
+        (meter_id,)).fetchone()
     if row is None:
         raise LiveSourceError(f"Messpunkt '{meter_id}' wurde nicht gefunden.")
     if row["role"] == METER_ROLE_GRID:
@@ -296,7 +301,7 @@ def create_live_source(
 
 def list_meter_live_states(db_path: Path) -> dict[str, str]:
     """meter_id -> stored state, for meters without a technical live source."""
-    query = "SELECT m.meter_id, s.state FROM live_meter_states s JOIN meters m ON m.id = s.meter_id"
+    query = "SELECT m.mpid AS meter_id, s.state FROM live_meter_states s JOIN meters m ON m.id = s.meter_id"
     with connect(db_path) as conn:
         return {r["meter_id"]: r["state"] for r in conn.execute(query).fetchall()}
 
@@ -395,7 +400,7 @@ def activate_live_source(db_path: Path, source_id: int) -> int | None:
             row = _source_row(conn, source_id)
             if row["state"] != STATE_TESTING:
                 raise LiveSourceError("Nur eine Live-Messquelle in Prüfung kann aktiviert werden.")
-            meter = conn.execute("SELECT role, meter_id FROM meters WHERE id = ?", (row["meter_id"],)).fetchone()
+            meter = conn.execute("SELECT role, mpid AS meter_id FROM meters WHERE id = ?", (row["meter_id"],)).fetchone()
             if meter["role"] == METER_ROLE_GRID:
                 raise LiveSourceError("Einem Netz-Messpunkt kann keine Live-Messquelle zugeordnet werden.")
             previous = conn.execute(

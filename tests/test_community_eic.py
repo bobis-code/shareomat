@@ -72,29 +72,6 @@ def test_eic_roundtrip(db_path):
     assert get_community(db_path).eic_code == "10YCH-SWISSGRIDZ"
 
 
-def test_existing_database_gets_eic_column(tmp_path):
-    path = tmp_path / "old.db"
-    conn = sqlite3.connect(path)
-    conn.execute(
-        "CREATE TABLE communities (id INTEGER PRIMARY KEY, community_id TEXT NOT NULL UNIQUE, "
-        "name TEXT NOT NULL, address_line TEXT NOT NULL DEFAULT '', postal_code TEXT NOT NULL DEFAULT '', "
-        "city TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, "
-        "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
-    )
-    conn.execute(
-        "INSERT INTO communities (community_id, name, created_at, updated_at) VALUES ('LEG-1', 'Alt', 'x', 'x')"
-    )
-    conn.commit()
-    conn.close()
-
-    init_db(path)
-
-    with connect(path) as conn:
-        columns = {r["name"] for r in conn.execute("PRAGMA table_info(communities)")}
-    assert "eic_code" in columns
-    assert get_community(path).eic_code == ""
-
-
 # ── Form ──────────────────────────────────────────────────────────────────────
 
 

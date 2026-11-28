@@ -19,12 +19,13 @@ from decimal import Decimal
 
 import pytest
 
-from shareomat.database import supplier_tariffs, tariffs
-from shareomat.database import contract_versions, day_ahead_prices, elcom_tariffs, price_forecasts, reference_prices
+from shareomat.database import supplier_tariffs
+from shareomat.database import contract_versions, day_ahead_prices, elcom_tariffs, reference_prices
 from shareomat.database.sqlite import connect, init_db
 from shareomat.external_data.vnb_tariff_json import VnbTariffFormatError, parse_vnb_tariff_json
 from shareomat.models.external_data import SupplierTariff
-from shareomat.models.external_data import DayAheadPricePoint, PriceForecast, ReferencePrice
+from shareomat.models.external_data import DayAheadPricePoint, ReferencePrice
+from shareomat.sparkplug.coordinator_store import init_coordinator_db
 from shareomat.models.contract import ContractVersion
 from shareomat.external_data.elcom import ElcomTariffComponents
 from shareomat.models.tariff import Tariff
@@ -37,6 +38,7 @@ from shareomat.web.state import get_state
 def db(tmp_path):
     path = tmp_path / "test.db"
     init_db(path)
+    init_coordinator_db(path)      # day-ahead prices live in coordinator.db; the functions take any path
     get_state().register_db(path)
     return path
 
@@ -71,42 +73,14 @@ def test_form_decimal_preserves_finite_signed_values(raw, expected):
                         "p", label="Preis") == Decimal(expected)
 
 
-@pytest.mark.parametrize("field", ["local_rate_chf_kwh", "grid_rate_chf_kwh", "feed_in_rate_chf_kwh",
-                                 "admin_fee_chf_kwh", "local_rate_nt_chf_kwh", "feed_in_rate_nt_chf_kwh"])
-@pytest.mark.parametrize("raw", [Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity")])
-def test_internal_price_fields_reject_non_finite_before_write(db, field, raw):
-    with pytest.raises(ValueError):
-        tariffs.create_tariff(db, _tariff(**{field: raw}))
-    assert tariffs.list_tariffs(db) == []
-
-
-@pytest.mark.parametrize("raw", ["", None, True, [], {}, "1,2", Decimal("1e1000"), Decimal("1e-1000")])
-def test_internal_price_types_and_float_overflow_are_controlled(db, raw):
-    with pytest.raises(ValueError):
-        tariffs.create_tariff(db, _tariff(local_rate_chf_kwh=raw))
-    assert tariffs.list_tariffs(db) == []
-
-
 def test_finite_zero_negative_and_large_rates_round_trip(db):
-    saved = tariffs.create_tariff(db, _tariff(local_rate_chf_kwh=Decimal("-0.01"),
-                                             feed_in_rate_chf_kwh=Decimal("0")))
+    saved = contract_versions.save_draft_version(db, ContractVersion("TEST", 0, "draft", "",
+                                                                     local_rate_chf_kwh=Decimal("-0.01")))
     assert saved.local_rate_chf_kwh == Decimal("-0.01")
     large = supplier_tariffs.create_supplier_tariff(db, _supplier(base_price_chf_year=Decimal("1e1000"),
                                                                   energy_rate_ht_chf_kwh=Decimal("-0.1")))
     assert large.base_price_chf_year == Decimal("1e1000")
     assert large.energy_rate_ht_chf_kwh == Decimal("-0.1")
-
-
-@pytest.mark.parametrize("operation", ["create", "update"])
-def test_reversed_internal_period_rejected(db, operation):
-    original = tariffs.create_tariff(db, _tariff())
-    bad = _tariff(valid_until=date(2026, 12, 31))
-    with pytest.raises(ValueError):
-        if operation == "create":
-            tariffs.create_tariff(db, bad)
-        else:
-            tariffs.update_tariff(db, original.id, bad)
-    assert tariffs.get_tariff(db, original.id) == original
 
 
 @pytest.mark.parametrize("field", ["energy_rate_ht_chf_kwh", "energy_rate_nt_chf_kwh", "grid_rate_ht_chf_kwh",
@@ -144,21 +118,21 @@ def test_json_zero_base_is_not_missing_and_negative_energy_is_preserved():
     assert product.base_price_chf_year == Decimal("0")
 
 
-def test_invalid_persisted_tariff_is_rejected_without_repair(db):
-    saved = tariffs.create_tariff(db, _tariff())
+def test_invalid_persisted_contract_price_is_rejected_without_repair(db):
+    """Since schema 19 the LEG price exists only in the contract version (ADR-0012 pt. 2)."""
+    saved = contract_versions.save_draft_version(db, ContractVersion("TEST", 0, "draft", "",
+                                                                     local_rate_chf_kwh=Decimal("0.2")))
     with connect(db) as conn:
         with conn:
-            conn.execute("UPDATE tariffs SET grid_rate_chf_kwh = 'NaN' WHERE id = ?", (saved.id,))
-    with pytest.raises(ValueError):
-        tariffs.get_tariff(db, saved.id)
+            conn.execute("UPDATE contract_versions SET admin_fee_chf_kwh = 'NaN' WHERE id = ?", (saved.id,))
+    with pytest.raises(contract_versions.ContractWorkflowError):
+        contract_versions.get_contract_version(db, saved.id)
     with connect(db) as conn:
-        assert conn.execute("SELECT grid_rate_chf_kwh FROM tariffs WHERE id = ?", (saved.id,)).fetchone()[0] == "NaN"
+        assert conn.execute("SELECT admin_fee_chf_kwh FROM contract_versions WHERE id = ?",
+                            (saved.id,)).fetchone()[0] == "NaN"
 
 
-@pytest.mark.parametrize("segments,form", [(["new"], {"name": "Test", "local_rate_chf_kwh": "0.1",
-                                                    "grid_rate_chf_kwh": "0", "feed_in_rate_chf_kwh": "0",
-                                                    "valid_from": "2027-01-01", "valid_until": "2026-01-01"}),
-                                        (["vnb", "new"], {"source": "Test", "product": "Test",
+@pytest.mark.parametrize("segments,form", [(["vnb", "new"], {"source": "Test", "product": "Test",
                                                            "energy_rate_ht": "NaN", "valid_from": "2027-01-01"})])
 def test_tariff_page_reports_controlled_form_errors(db, segments, form):
     with pytest.raises(FormError):
@@ -170,13 +144,12 @@ GOOD = "2027-01-01T00:00:00Z,TEST_METER,1,import,valid\n"
 NEXT = "2027-01-01T00:15:00Z,TEST_METER,2,import,valid\n"
 
 
-@pytest.mark.parametrize("kind", ["reference", "forecast", "day_ahead", "elcom"])
+@pytest.mark.parametrize("kind", ["reference", "day_ahead", "elcom"])
 @pytest.mark.parametrize("value", [Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity")])
 def test_other_price_stores_reject_non_finite(db, kind, value):
     with pytest.raises(ValueError):
         _save_price(db, kind, value)
-    table = {"reference": "reference_prices", "forecast": "price_forecasts",
-             "day_ahead": "day_ahead_prices", "elcom": "elcom_tariffs"}[kind]
+    table = {"reference": "reference_prices", "day_ahead": "day_ahead_prices", "elcom": "elcom_tariffs"}[kind]
     with connect(db) as conn:
         assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
 
@@ -185,9 +158,6 @@ def _save_price(db, kind, value):
     if kind == "reference":
         return reference_prices.save_reference_price(db, ReferencePrice("pv", date(2027, 1, 1),
                                                                         date(2027, 3, 31), value, "Test"))
-    if kind == "forecast":
-        return price_forecasts.save_price_forecast(db, PriceForecast(date(2027, 1, 1), date(2027, 1, 31),
-                                                                    value, ["test"]))
     if kind == "day_ahead":
         return day_ahead_prices.save_day_ahead_prices(db, [DayAheadPricePoint(
             datetime(2027, 1, 1, tzinfo=timezone.utc), value)])
@@ -195,22 +165,19 @@ def _save_price(db, kind, value):
         "TEST", value, Decimal("0"), Decimal("0"), Decimal("0"), value, Decimal("0"), None, "Test")])
 
 
-@pytest.mark.parametrize("kind", ["reference", "forecast", "day_ahead", "elcom"])
+@pytest.mark.parametrize("kind", ["reference", "day_ahead", "elcom"])
 @pytest.mark.parametrize("value", [Decimal("-0.01"), Decimal("0")])
 def test_other_price_stores_preserve_signed_finite_values(db, kind, value):
     _save_price(db, kind, value)
     if kind == "reference":
         assert reference_prices.list_reference_prices(db)[0].price_chf_kwh == value
-    elif kind == "forecast":
-        assert price_forecasts.list_price_forecasts(db)[0].forecast_price_chf_kwh == value
     elif kind == "day_ahead":
         assert day_ahead_prices.list_day_ahead_prices(db)[0].price_chf_kwh == value
     else:
         assert elcom_tariffs.list_elcom_tariffs(db)[0][2].energy_chf_kwh == value
 
 
-@pytest.mark.parametrize("field", ["vnb_reference_price_chf_kwh", "price_reduction_chf_kwh",
-                                 "vnb_reference_price_nt_chf_kwh", "price_reduction_nt_chf_kwh",
+@pytest.mark.parametrize("field", ["vnb_reference_price_chf_kwh", "vnb_reference_price_nt_chf_kwh",
                                  "local_rate_chf_kwh", "local_rate_nt_chf_kwh", "feed_in_rate_chf_kwh",
                                  "feed_in_rate_nt_chf_kwh", "admin_fee_chf_kwh"])
 def test_contract_drafts_cannot_persist_non_finite_price_fields(db, field):
@@ -242,25 +209,20 @@ def test_ambiguous_manual_decimal_formats_are_rejected(raw):
         form_decimal(RequestContext(method="POST", ingress_path="", form={"p": raw}), "p", label="Preis")
 
 
-@pytest.mark.parametrize("kind", ["reference", "forecast"])
-def test_reference_and_forecast_reject_reversed_periods(db, kind):
+def test_reference_prices_reject_reversed_periods(db):
     with pytest.raises(ValueError):
-        if kind == "reference":
-            reference_prices.save_reference_price(db, ReferencePrice("pv", date(2027, 2, 1),
-                                                                      date(2027, 1, 1), Decimal("0"), "Test"))
-        else:
-            price_forecasts.save_price_forecast(db, PriceForecast(date(2027, 2, 1), date(2027, 1, 1),
-                                                                  Decimal("0"), ["test"]))
+        reference_prices.save_reference_price(db, ReferencePrice("pv", date(2027, 2, 1),
+                                                                  date(2027, 1, 1), Decimal("0"), "Test"))
 
 
 @pytest.mark.parametrize("field", ["local_rate_nt_chf_kwh", "feed_in_rate_nt_chf_kwh"])
 def test_empty_persisted_optional_rate_is_not_treated_as_missing(db, field):
-    saved = tariffs.create_tariff(db, _tariff())
+    saved = contract_versions.save_draft_version(db, ContractVersion("TEST", 0, "draft", ""))
     with connect(db) as conn:
         with conn:
-            conn.execute(f"UPDATE tariffs SET {field} = '' WHERE id = ?", (saved.id,))
-    with pytest.raises(ValueError):
-        tariffs.get_tariff(db, saved.id)
+            conn.execute(f"UPDATE contract_versions SET {field} = '' WHERE id = ?", (saved.id,))
+    with pytest.raises(contract_versions.ContractWorkflowError):
+        contract_versions.get_contract_version(db, saved.id)
 
 
 @pytest.mark.parametrize("raw", ["NaN", "Infinity", "-Infinity", None, True, ""])
@@ -304,10 +266,6 @@ def test_existing_contract_price_sign_rules_are_preserved(rate, fee, allowed):
             _compute_rates(local_rate=Decimal(rate), admin_fee=Decimal(fee))
 
 
-@pytest.mark.parametrize("kind", ["internal", "supplier"])
-def test_required_tariff_start_date_has_a_controlled_error(db, kind):
+def test_required_tariff_start_date_has_a_controlled_error(db):
     with pytest.raises(ValueError, match="Datum fehlt"):
-        if kind == "internal":
-            tariffs.create_tariff(db, _tariff(valid_from=None))
-        else:
-            supplier_tariffs.create_supplier_tariff(db, _supplier(valid_from=None))
+        supplier_tariffs.create_supplier_tariff(db, _supplier(valid_from=None))

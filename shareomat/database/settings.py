@@ -10,8 +10,9 @@ Part of:
     Shareomat — Swiss LEG/ZEV Settlement Engine
 
 Notes:
-    The `settings` table is a generic key/value store so new switches can
-    be added later without a schema migration; get_operation_settings()/
+    Since schema 19 the rows live in installation_settings or
+    community_settings, as shareomat.database.setting_keys says for each key
+    (shareomat.database.setting_store); get_operation_settings()/
     save_operation_settings() give the typed, whole-object view the admin
     UI and config_builder actually use.
 
@@ -27,7 +28,7 @@ from dataclasses import asdict, fields
 from pathlib import Path
 
 from shareomat.config import SWISSELDEX_SYNC_INTERVALS_HOURS
-from shareomat.database.community import ensure_community_row_id
+from shareomat.database.setting_store import read_setting, read_settings, write_setting
 from shareomat.database.sqlite import connect, now_iso
 from shareomat.models.settings import OperationSettings, SwisseldexSchedule
 
@@ -45,28 +46,13 @@ SWISSELDEX_INTERVAL_KEY = "swisseldex_sync_interval_hours"
 # ── Private helpers ──────────────────────────────────────────────────────────
 
 
-def _upsert(conn, community_row_id: int, key: str, value: str, now: str) -> None:
-    conn.execute(
-        """
-        INSERT INTO settings (community_id, setting_key, setting_value, updated_at)
-        VALUES (?, ?, ?, ?)
-        ON CONFLICT(community_id, setting_key)
-        DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at
-        """,
-        (community_row_id, key, value, now),
-    )
-
-
 # ── Public functions ─────────────────────────────────────────────────────────
 
 
 def get_setting(db_path: Path, key: str) -> str | None:
     """Return one raw setting value by key, or None if unset."""
     with connect(db_path) as conn:
-        row = conn.execute(
-            "SELECT setting_value FROM settings WHERE setting_key = ?", (key,)
-        ).fetchone()
-        return row["setting_value"] if row else None
+        return read_setting(conn, key)
 
 
 def set_setting(db_path: Path, key: str, value: str) -> None:
@@ -74,15 +60,15 @@ def set_setting(db_path: Path, key: str, value: str) -> None:
     now = now_iso()
     with connect(db_path) as conn:
         with conn:
-            _upsert(conn, ensure_community_row_id(conn), key, value, now)
+            write_setting(conn, key, value, now)
 
 
 def get_operation_settings(db_path: Path) -> OperationSettings:
     """Return the community's operating settings, falling back to defaults for unset keys."""
     defaults = OperationSettings()
     with connect(db_path) as conn:
-        rows = conn.execute("SELECT setting_key, setting_value FROM settings").fetchall()
-    stored = {r["setting_key"]: r["setting_value"] for r in rows}
+        rows = read_settings(conn, [f.name for f in fields(OperationSettings)])
+    stored = {key: row["setting_value"] for key, row in rows.items()}
 
     values = {}
     for f in fields(OperationSettings):
@@ -103,10 +89,9 @@ def save_operation_settings(db_path: Path, settings: OperationSettings) -> Opera
     now = now_iso()
     with connect(db_path) as conn:
         with conn:
-            community_row_id = ensure_community_row_id(conn)
             for key, value in asdict(settings).items():
                 stored_value = "1" if value is True else "0" if value is False else str(value)
-                _upsert(conn, community_row_id, key, stored_value, now)
+                write_setting(conn, key, stored_value, now)
     return get_operation_settings(db_path)
 
 
@@ -145,7 +130,6 @@ def save_swisseldex_schedule(db_path: Path, auto_sync: bool, interval_hours: int
     now = now_iso()
     with connect(db_path) as conn:
         with conn:
-            community_row_id = ensure_community_row_id(conn)
-            _upsert(conn, community_row_id, SWISSELDEX_AUTO_SYNC_KEY, "1" if auto_sync else "0", now)
-            _upsert(conn, community_row_id, SWISSELDEX_INTERVAL_KEY, str(interval_hours), now)
+            write_setting(conn, SWISSELDEX_AUTO_SYNC_KEY, "1" if auto_sync else "0", now)
+            write_setting(conn, SWISSELDEX_INTERVAL_KEY, str(interval_hours), now)
     return SwisseldexSchedule(auto_sync, interval_hours)

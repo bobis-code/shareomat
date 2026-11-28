@@ -29,6 +29,13 @@ Notes:
     that is what makes "a released run can't be overwritten" true by
     construction, not just by convention.
 
+    Since schema 19 (ADR-0012) the price of each day comes from the contract
+    version in force (billing_run_prices records which one applied where),
+    each metering point belongs to the participant of its assignment that
+    day (meter_assignments, so a tenant change inside the period is split),
+    and a run freezes its result per metering point (billing_record_meters)
+    and per metering point and day (billing_meter_days) for the export (E7).
+
     Only local_amount_chf is ever summed into total_leg_amount_chf — the
     amount Shareomat actually bills. Grid consumption
     (grid_amount_chf/total_grid_amount_chf) is informational only: EBL
@@ -78,7 +85,10 @@ from shareomat.models.billing_workflow import (
     BillingRunDetail,
     BillingSourceFile,
     DataAvailability,
+    MeterDay,
+    MeterResult,
     MoneyBalance,
+    RunPrice,
 )
 from shareomat.models.meter_data import IntervalReading
 
@@ -91,6 +101,9 @@ class BillingWorkflowError(Exception):
 
 _TZ = ZoneInfo(os.environ.get("SHAREOMAT_TZ", "Europe/Zurich"))
 _CHF_CENT = Decimal("0.01")
+# Result fingerprint of runs computed with schema 19 (meters and price sections included). Runs
+# taken over from schema 18 carry version 1 and are compared by their stored values instead.
+FINGERPRINT_VERSION = 2
 _FOUR_PLACES = Decimal("0.0001")      # how exact amounts are shown and stored (never rounded further)
 
 
@@ -217,18 +230,72 @@ def _balance_of_group(tariff, records) -> tuple[Decimal, Decimal]:
     return admin_fee, rounding
 
 
+def _exact_kwh(kwh: float) -> Decimal:
+    """A kWh float of the settlement core as exact Decimal via its shortest string (AGENTS.md rule 10)."""
+    return Decimal(repr(kwh))
+
+
 def _result_fingerprint(preview: BillingPreview) -> str:
-    """Stable hash of everything a release depends on (amounts, quantities, sources, issues)."""
+    """Stable hash of everything a release depends on (amounts, quantities, meters, prices, sources, issues)."""
     payload = {
         "lines": [
             [i.participant_id, str(i.local_received_kwh), str(i.local_amount_chf), str(i.local_supplied_kwh),
-             str(i.producer_credit_chf), str(i.charge_chf), str(i.credit_chf), ",".join(i.meter_ids)]
+             str(i.producer_credit_chf), str(i.charge_chf), str(i.credit_chf), ",".join(i.meter_ids),
+             [[m.meter_id, str(m.local_received_kwh), str(m.grid_import_kwh), str(m.local_supplied_kwh),
+               str(m.grid_export_kwh)] for m in i.meters]]
             for i in sorted(preview.line_items, key=lambda x: x.participant_id)
         ],
+        "prices": [[p.contract_version_id, p.valid_from.isoformat(), p.valid_until.isoformat()] for p in preview.prices],
         "sources": sorted(s.sha256 for s in preview.availability.sources),
         "issues": preview.availability.blocking_issues,
     }
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _line_values(items: list[BillingLineItem]) -> list[tuple]:
+    """What a participant was billed, comparable between a stored run and a recomputation."""
+    return sorted((i.participant_id, Decimal(i.local_received_kwh), Decimal(i.local_amount_chf),
+                   Decimal(i.local_supplied_kwh), Decimal(i.producer_credit_chf), Decimal(i.charge_chf),
+                   Decimal(i.credit_chf)) for i in items)
+
+
+def _price_sections(days: list[date], tariffs_by_day: dict) -> list[RunPrice]:
+    """Consecutive days with the same contract price (days without a price have none)."""
+    sections: list[RunPrice] = []
+    previous = None
+    for day in days:
+        t = tariffs_by_day.get(day)
+        if t is None:
+            previous = None
+            continue
+        if sections and previous is not None and sections[-1].contract_version_id == t.id:
+            sections[-1].valid_until = day
+        else:
+            sections.append(RunPrice(
+                contract_version_id=t.id, valid_from=day, valid_until=day,
+                local_rate_chf_kwh=t.local_rate_chf_kwh, feed_in_rate_chf_kwh=t.feed_in_rate_chf_kwh,
+                admin_fee_chf_kwh=t.admin_fee_chf_kwh, rate_mode=t.rate_mode,
+                local_rate_nt_chf_kwh=t.local_rate_nt_chf_kwh, feed_in_rate_nt_chf_kwh=t.feed_in_rate_nt_chf_kwh,
+                label=t.name,
+            ))
+        previous = t
+    return sections
+
+
+def _accumulate_meters(match_results, owners: dict[str, str], per_meter: dict, per_day: dict) -> None:
+    """Exact kWh per (participant, meter) and per (meter, local day) from one settled group."""
+    channels = (("meter_local_received_kwh", 0), ("meter_grid_import_kwh", 1),
+                ("meter_local_supplied_kwh", 2), ("meter_grid_export_kwh", 3))
+    for meter_id, pid in owners.items():
+        per_meter.setdefault((pid, meter_id), [Decimal(0)] * 4)
+    for result in match_results:
+        day = _local_day(result.slot_start)
+        for attribute, index in channels:
+            for meter_id, kwh in getattr(result, attribute).items():
+                pid = owners.get(meter_id, meter_id)
+                value = _exact_kwh(kwh)
+                per_meter.setdefault((pid, meter_id), [Decimal(0)] * 4)[index] += value
+                per_day.setdefault((meter_id, day), [Decimal(0)] * 4)[index] += value
 
 
 def _collect_official_for_period(
@@ -478,34 +545,46 @@ def compute_billing_preview(
             "StromVV wird von Shareomat noch nicht geprüft."
         )
 
-    # ── settle per tariff (each day's own price) ──
+    # ── settle per price and per assignment of the day ──
+    # A group is the days with the same contract price and the same meter -> participant assignment; in a
+    # month without a price or tenant change that is one group per price, as before schema 19.
     totals: dict[str, dict] = {}
-    readings_by_tariff: dict[int, list[IntervalReading]] = {}
-    tariff_obj: dict[int, object] = {}
+    groups: dict[tuple, list[IntervalReading]] = {}
+    group_tariff: dict[tuple, object] = {}
+    group_owners: dict[tuple, dict[str, str]] = {}
     for r in billed:
-        t = tariffs_by_day[_local_day(r.slot_start)]
-        readings_by_tariff.setdefault(t.id, []).append(r)
-        tariff_obj[t.id] = t
+        day = _local_day(r.slot_start)
+        t = tariffs_by_day[day]
+        owners = eligible_by_day[day]
+        key = (t.id, tuple(sorted(owners.items())))
+        groups.setdefault(key, []).append(r)
+        group_tariff[key] = t
+        group_owners[key] = owners
+    tariff_obj: dict[int, object] = {t.id: t for t in group_tariff.values()}
 
     meters_all = list_meters(db_path)
+    meter_by_id = {m.meter_id: m for m in meters_all}
     participants_all = list_participants(db_path)
     start_dt, end_dt = _period_bounds(period_start, period_end)
     balance_fee, balance_rounding = Decimal(0), Decimal(0)
-    for tariff_id, group in readings_by_tariff.items():
-        t = tariff_obj[tariff_id]
-        config = replace(base_config, tariff=t, meters=meters_all, participants=participants_all)
+    per_meter: dict[tuple[str, str], list[Decimal]] = {}
+    per_day: dict[tuple[str, date], list[Decimal]] = {}
+    for key, group in groups.items():
+        t, owners = group_tariff[key], group_owners[key]
+        meters = [replace(meter_by_id[m], participant_id=p, active=True) for m, p in owners.items() if m in meter_by_id]
+        config = replace(base_config, tariff=t, meters=meters, participants=participants_all)
         # Official SDAT data is already allocated by the grid operator: take it over, never distribute again.
         match_results = official_match_results(group, splits)
         records = compute_billing(match_results, config, start_dt, end_dt, source_files=[x.filename for x in sources])
+        _accumulate_meters(match_results, owners, per_meter, per_day)
         group_fee, group_rounding = _balance_of_group(t, records)
         balance_fee += group_fee
         balance_rounding += group_rounding
         for rec in records:
             acc = totals.setdefault(rec.participant_id, {
-                "label": rec.label, "meter_ids": set(), "local_received": 0.0, "local_cost": Decimal(0),
+                "label": rec.label, "local_received": 0.0, "local_cost": Decimal(0),
                 "grid_import": 0.0, "grid_cost": 0.0, "local_supplied": 0.0, "grid_export": 0.0, "payout": Decimal(0),
             })
-            acc["meter_ids"].update(rec.meter_ids)
             acc["local_received"] += rec.local_received_kwh
             acc["local_cost"] += rec.local_cost_exact_chf          # exact Decimal, rounded once below
             acc["grid_import"] += rec.grid_import_kwh
@@ -520,10 +599,14 @@ def compute_billing_preview(
         local_amount = _shown4(acc["local_cost"])
         producer_credit = _shown4(acc["payout"])
         charge, credit = Decimal(0), Decimal(0)  # set by _allocate_cents below
+        meter_results = [MeterResult(meter_id=m, local_received_kwh=v[0], grid_import_kwh=v[1],
+                                     local_supplied_kwh=v[2], grid_export_kwh=v[3])
+                         for (owner, m), v in sorted(per_meter.items()) if owner == pid]
         line_items.append(BillingLineItem(
             participant_id=pid,
             participant_label=acc["label"],
-            meter_ids=sorted(acc["meter_ids"]),
+            meter_ids=[m.meter_id for m in meter_results],
+            meters=meter_results,
             local_received_kwh=_round4(acc["local_received"]),
             local_amount_chf=local_amount,
             grid_import_kwh=_round4(acc["grid_import"]),
@@ -567,6 +650,22 @@ def compute_billing_preview(
         )
 
     reference_tariff = next((t for t in tariffs_by_day.values() if t is not None), base_config.tariff)
+    billed_slots: dict[tuple[str, date], set] = {}
+    for r in billed:
+        billed_slots.setdefault((r.meter_id, _local_day(r.slot_start)), set()).add(r.slot_start)
+    meter_days: list[MeterDay] = []
+    for day in days:
+        if tariffs_by_day.get(day) is None:
+            continue
+        for meter_id in sorted(eligible_by_day.get(day, {})):
+            received, grid_import, supplied, grid_export = per_day.get((meter_id, day), [Decimal(0)] * 4)
+            meter_days.append(MeterDay(
+                meter_id=meter_id, day=day, slot_count=_slots_in_local_day(day),
+                billed_slot_count=len(billed_slots.get((meter_id, day), ())),
+                import_kwh=received + grid_import, export_kwh=supplied + grid_export,
+                local_received_kwh=received, local_supplied_kwh=supplied,
+                grid_import_kwh=grid_import, grid_export_kwh=grid_export,
+            ))
     availability = DataAvailability(
         meters_with_data=[m for m in meter_ids_with_data if m in configured_meter_ids],
         meters_missing_data=sorted(m for m in expected_slots if m not in present_slots),
@@ -583,11 +682,10 @@ def compute_billing_preview(
         period_start=period_start,
         period_end=period_end,
         availability=availability,
-        tariff_name=" / ".join(tariff_names),
-        local_rate_chf_kwh=reference_tariff.local_rate_chf_kwh,
-        grid_rate_chf_kwh=reference_tariff.grid_rate_chf_kwh,
-        feed_in_rate_chf_kwh=reference_tariff.feed_in_rate_chf_kwh,
+        price_label=" / ".join(tariff_names),
         line_items=line_items,
+        prices=_price_sections(days, tariffs_by_day),
+        meter_days=meter_days,
         money=MoneyBalance(
             consumers=sum((acc["local_cost"] for acc in totals.values()), Decimal(0)),
             producers=sum((acc["payout"] for acc in totals.values()), Decimal(0)),
@@ -598,6 +696,17 @@ def compute_billing_preview(
 
 
 # ── Persistence ──────────────────────────────────────────────────────────────
+
+
+def _optional_text(value: Decimal | None) -> str | None:
+    return str(value) if value is not None else None
+
+
+def _leg(conn: sqlite3.Connection) -> int:
+    """Internal id of the current LEG; -1 (matches nothing) on a fresh install."""
+    from shareomat.database.community import current_community_row_id
+    leg = current_community_row_id(conn)
+    return leg if leg is not None else -1
 
 
 _RUN_SELECT = """
@@ -772,6 +881,20 @@ def _official_energy_outside_billing(readings, billable, splits) -> list[str]:
     ]
 
 
+def _differs_from_released(db_path: Path, run: BillingRun, current: BillingPreview) -> bool:
+    """Whether a recomputation no longer gives what the run released.
+
+    Runs computed with schema 19 compare the full fingerprint. Runs taken over
+    from schema 18 (fingerprint version 1, other meter lists and no per-meter
+    values) compare what each participant was billed and the source files.
+    """
+    if run.fingerprint_version == FINGERPRINT_VERSION:
+        return _result_fingerprint(current) != run.result_fingerprint
+    stored = get_billing_run(db_path, run.id)
+    return (_line_values(stored.line_items) != _line_values(current.line_items)
+            or sorted(s.sha256 for s in stored.sources) != sorted(s.sha256 for s in current.availability.sources))
+
+
 def released_runs_needing_review(db_path: Path, runtime: RuntimeConfig, start: datetime, end: datetime) -> list[BillingRun]:
     """Released runs overlapping [start, end) whose recomputation no longer gives the released result.
 
@@ -791,7 +914,7 @@ def released_runs_needing_review(db_path: Path, runtime: RuntimeConfig, start: d
         except IncompleteConfigError:
             affected.append(run)
             continue
-        if _result_fingerprint(current) != run.result_fingerprint:
+        if _differs_from_released(db_path, run, current):
             affected.append(run)
     return affected
 
@@ -813,7 +936,7 @@ def released_runs_differing(db_path: Path, runtime: RuntimeConfig, run_ids: list
         except IncompleteConfigError:
             differing.append(run)
             continue
-        if _result_fingerprint(current) != run.result_fingerprint:
+        if _differs_from_released(db_path, run, current):
             differing.append(run)
     return differing
 
@@ -842,18 +965,36 @@ def _load_money(row) -> MoneyBalance | None:
     return MoneyBalance(*(Decimal(v) for v in values))
 
 
-def _row_to_run(row) -> BillingRun:
+def _optional_decimal(value) -> Decimal | None:
+    return Decimal(value) if value is not None else None
+
+
+def _run_prices(conn: sqlite3.Connection, run_id: int) -> list[RunPrice]:
+    rows = conn.execute(
+        "SELECT p.*, v.version AS version_number FROM billing_run_prices p "
+        "JOIN contract_versions v ON v.id = p.contract_version_id WHERE p.billing_run_id = ? ORDER BY p.valid_from",
+        (run_id,)).fetchall()
+    return [RunPrice(
+        contract_version_id=r["contract_version_id"], valid_from=str_to_date(r["valid_from"]),
+        valid_until=str_to_date(r["valid_until"]), local_rate_chf_kwh=Decimal(r["local_rate_chf_kwh"]),
+        feed_in_rate_chf_kwh=Decimal(r["feed_in_rate_chf_kwh"]), admin_fee_chf_kwh=Decimal(r["admin_fee_chf_kwh"]),
+        rate_mode=r["rate_mode"], local_rate_nt_chf_kwh=_optional_decimal(r["local_rate_nt_chf_kwh"]),
+        feed_in_rate_nt_chf_kwh=_optional_decimal(r["feed_in_rate_nt_chf_kwh"]),
+        label=f"Vertrag v{r['version_number']}",
+    ) for r in rows]
+
+
+def _row_to_run(row, prices: list[RunPrice] | None = None) -> BillingRun:
     return BillingRun(
         id=row["id"],
         billing_period_id=row["billing_period_id"],
         version=row["version"],
         status=row["status"],
-        community_id=row["community_id"],
-        community_name=row["community_name"],
-        tariff_name=row["tariff_name"],
-        local_rate_chf_kwh=Decimal(row["local_rate_chf_kwh"]),
-        grid_rate_chf_kwh=Decimal(row["grid_rate_chf_kwh"]),
-        feed_in_rate_chf_kwh=Decimal(row["feed_in_rate_chf_kwh"]),
+        community_id=row["community_ref_snapshot"],
+        community_name=row["community_name_snapshot"],
+        price_label=row["price_label"],
+        prices=prices or [],
+        fingerprint_version=row["fingerprint_version"],
         participant_count=row["participant_count"],
         total_local_kwh=Decimal(row["total_local_kwh"]),
         total_leg_amount_chf=Decimal(row["total_leg_amount_chf"]),
@@ -896,7 +1037,7 @@ def save_draft(db_path: Path, preview: BillingPreview) -> BillingRun:
         with conn:
             community_row_id = ensure_community_row_id(conn)
             community_row = conn.execute(
-                "SELECT community_id, name FROM communities WHERE id = ?", (community_row_id,),
+                "SELECT community_ref, name FROM communities WHERE id = ?", (community_row_id,),
             ).fetchone()
 
             period_row = conn.execute(
@@ -921,17 +1062,17 @@ def save_draft(db_path: Path, preview: BillingPreview) -> BillingRun:
             cursor = conn.execute(
                 """
                 INSERT INTO billing_runs
-                    (billing_period_id, version, status, community_id, community_name, tariff_name,
-                     local_rate_chf_kwh, grid_rate_chf_kwh, feed_in_rate_chf_kwh, participant_count,
+                    (community_id, billing_period_id, version, status, community_ref_snapshot,
+                     community_name_snapshot, price_label, participant_count,
                      total_local_kwh, total_leg_amount_chf, total_grid_kwh, total_grid_amount_chf,
-                     total_producer_credit_chf, quality_issues, result_fingerprint, computed_at, created_at, updated_at,
+                     total_producer_credit_chf, quality_issues, result_fingerprint, fingerprint_version,
+                     computed_at, created_at, updated_at,
                      money_consumers_chf, money_producers_chf, money_admin_fee_chf, money_rounding_chf)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    period_id, version, BILLING_STATUS_DRAFT,
-                    community_row["community_id"], community_row["name"], preview.tariff_name,
-                    str(preview.local_rate_chf_kwh), str(preview.grid_rate_chf_kwh), str(preview.feed_in_rate_chf_kwh),
+                    community_row_id, period_id, version, BILLING_STATUS_DRAFT,
+                    community_row["community_ref"], community_row["name"], preview.price_label,
                     len(preview.line_items),
                     str(preview.total_local_kwh), str(preview.total_leg_amount_chf),
                     str(preview.total_grid_kwh), str(preview.total_grid_amount_chf),
@@ -942,7 +1083,7 @@ def save_draft(db_path: Path, preview: BillingPreview) -> BillingRun:
                                  if i not in preview.availability.hard_issues],
                         "notes": preview.availability.notes,     # e.g. rounding of the grid operator
                     }, ensure_ascii=False),
-                    _result_fingerprint(preview),
+                    _result_fingerprint(preview), FINGERPRINT_VERSION,
                     now, now, now,
                     *((str(preview.money.consumers), str(preview.money.producers), str(preview.money.admin_fee),
                        str(preview.money.rounding)) if preview.money else ("", "", "", "")),
@@ -950,29 +1091,71 @@ def save_draft(db_path: Path, preview: BillingPreview) -> BillingRun:
             )
             run_id = cursor.lastrowid
 
-            for item in preview.line_items:
-                person = conn.execute(
-                    "SELECT label, email, address_line, postal_code, city FROM participants WHERE participant_id = ?",
-                    (item.participant_id,),
-                ).fetchone()
-                recipient = json.dumps(dict(person), ensure_ascii=False) if person else ""
+            for price in preview.prices:
                 conn.execute(
                     """
+                    INSERT INTO billing_run_prices (community_id, billing_run_id, contract_version_id, valid_from,
+                        valid_until, local_rate_chf_kwh, local_rate_nt_chf_kwh, feed_in_rate_chf_kwh,
+                        feed_in_rate_nt_chf_kwh, admin_fee_chf_kwh, rate_mode)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (community_row_id, run_id, price.contract_version_id, date_to_str(price.valid_from),
+                     date_to_str(price.valid_until), str(price.local_rate_chf_kwh),
+                     _optional_text(price.local_rate_nt_chf_kwh), str(price.feed_in_rate_chf_kwh),
+                     _optional_text(price.feed_in_rate_nt_chf_kwh), str(price.admin_fee_chf_kwh), price.rate_mode),
+                )
+
+            meter_row_ids = {r["mpid"]: r["id"] for r in conn.execute(
+                "SELECT id, mpid FROM meters WHERE community_id = ?", (community_row_id,))}
+            for item in preview.line_items:
+                person = conn.execute(
+                    "SELECT id, label, email, address_line, postal_code, city FROM participants "
+                    "WHERE community_id = ? AND participant_code = ?",
+                    (community_row_id, item.participant_id),
+                ).fetchone()
+                recipient = ""
+                if person:
+                    recipient = json.dumps({k: person[k] for k in ("label", "email", "address_line", "postal_code", "city")},
+                                           ensure_ascii=False)
+                record_id = conn.execute(
+                    """
                     INSERT INTO billing_records
-                        (billing_run_id, participant_id, participant_label, meter_ids,
+                        (billing_run_id, participant_id, participant_code_snapshot, participant_label,
                          local_received_kwh, local_amount_chf, grid_import_kwh, grid_amount_chf,
                          local_supplied_kwh, grid_export_kwh, producer_credit_chf, charge_chf, credit_chf,
                          net_amount_chf, recipient_snapshot, created_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        run_id, item.participant_id, item.participant_label, ",".join(item.meter_ids),
+                        run_id, person["id"] if person else None, item.participant_id, item.participant_label,
                         str(item.local_received_kwh), str(item.local_amount_chf),
                         str(item.grid_import_kwh), str(item.grid_amount_chf),
                         str(item.local_supplied_kwh), str(item.grid_export_kwh),
                         str(item.producer_credit_chf), str(item.charge_chf), str(item.credit_chf),
                         str(item.net_amount_chf), recipient, now,
                     ),
+                ).lastrowid
+                for meter in item.meters:
+                    conn.execute(
+                        "INSERT INTO billing_record_meters (billing_record_id, meter_id, mpid_snapshot, "
+                        "local_received_kwh, grid_import_kwh, local_supplied_kwh, grid_export_kwh) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (record_id, meter_row_ids.get(meter.meter_id), meter.meter_id,
+                         _optional_text(meter.local_received_kwh), _optional_text(meter.grid_import_kwh),
+                         _optional_text(meter.local_supplied_kwh), _optional_text(meter.grid_export_kwh)),
+                    )
+
+            for day in preview.meter_days:
+                conn.execute(
+                    """
+                    INSERT INTO billing_meter_days (billing_run_id, meter_id, mpid_snapshot, day, slot_count,
+                        billed_slot_count, import_kwh, export_kwh, local_received_kwh, local_supplied_kwh,
+                        grid_import_kwh, grid_export_kwh)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (run_id, meter_row_ids[day.meter_id], day.meter_id, date_to_str(day.day), day.slot_count,
+                     day.billed_slot_count, str(day.import_kwh), str(day.export_kwh), str(day.local_received_kwh),
+                     str(day.local_supplied_kwh), str(day.grid_import_kwh), str(day.grid_export_kwh)),
                 )
 
             for src in preview.availability.sources:
@@ -1009,6 +1192,11 @@ def release_billing_run(
         version = conn.execute("PRAGMA data_version").fetchone()[0]
         draft = get_billing_run(db_path, run_id).run
         recomputed = False
+        if runtime is not None and draft.status == BILLING_STATUS_DRAFT and draft.fingerprint_version != FINGERPRINT_VERSION:
+            raise BillingWorkflowError(
+                "Dieser Entwurf wurde vor dem Umbau (Schema 19) berechnet — bitte den Zeitraum neu berechnen und "
+                "als neuen Entwurf speichern."
+            )
         if runtime is not None and draft.status == BILLING_STATUS_DRAFT and draft.result_fingerprint:
             recomputed = True
             try:
@@ -1029,7 +1217,8 @@ def release_billing_run(
             raise BillingWorkflowError(
                 "Die Datenbank hat sich während der Freigabe geändert — bitte erneut prüfen und freigeben."
             )
-        row = conn.execute("SELECT status, quality_issues FROM billing_runs WHERE id = ?", (run_id,)).fetchone()
+        row = conn.execute("SELECT status, quality_issues FROM billing_runs WHERE id = ? AND community_id = ?",
+                           (run_id, _leg(conn))).fetchone()
         if row is None:
             raise BillingWorkflowError(f"Abrechnung {run_id} wurde nicht gefunden.")
         if row["status"] != BILLING_STATUS_DRAFT:
@@ -1072,7 +1261,8 @@ def cancel_billing_run(db_path: Path, run_id: int) -> BillingRun:
     """
     with _workflow_transaction(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute("SELECT status FROM billing_runs WHERE id = ?", (run_id,)).fetchone()
+        row = conn.execute("SELECT status FROM billing_runs WHERE id = ? AND community_id = ?",
+                           (run_id, _leg(conn))).fetchone()
         if row is None:
             raise BillingWorkflowError(f"Abrechnung {run_id} wurde nicht gefunden.")
         if row["status"] == BILLING_STATUS_CANCELLED:
@@ -1144,22 +1334,34 @@ def money_balance_problems(run: BillingRun, items: list[BillingLineItem]) -> lis
 
 
 def list_billing_runs(db_path: Path) -> list[BillingRun]:
-    """Return every billing run (all periods, all statuses), newest first."""
+    """Return every billing run of the LEG (all periods, all statuses), newest first."""
     with connect(db_path) as conn:
-        rows = conn.execute(_RUN_SELECT + " ORDER BY billing_runs.id DESC").fetchall()
-    return [_row_to_run(r) for r in rows]
+        rows = conn.execute(_RUN_SELECT + " WHERE billing_runs.community_id = ? ORDER BY billing_runs.id DESC",
+                            (_leg(conn),)).fetchall()
+        return [_row_to_run(r, _run_prices(conn, r["id"])) for r in rows]
 
 
 def get_billing_run(db_path: Path, run_id: int) -> BillingRunDetail:
     """Return one billing run with its full line items and source files."""
     with connect(db_path) as conn:
-        row = conn.execute(_RUN_SELECT + " WHERE billing_runs.id = ?", (run_id,)).fetchone()
+        row = conn.execute(_RUN_SELECT + " WHERE billing_runs.id = ? AND billing_runs.community_id = ?",
+                           (run_id, _leg(conn))).fetchone()
         if row is None:
             raise BillingWorkflowError(f"Abrechnung {run_id} wurde nicht gefunden.")
+        prices = _run_prices(conn, run_id)
         record_rows = conn.execute(
             "SELECT * FROM billing_records WHERE billing_run_id = ? ORDER BY participant_label",
             (run_id,),
         ).fetchall()
+        meters_by_record: dict[int, list[MeterResult]] = {}
+        for m in conn.execute(
+                "SELECT brm.* FROM billing_record_meters brm JOIN billing_records br ON br.id = brm.billing_record_id "
+                "WHERE br.billing_run_id = ? ORDER BY brm.id", (run_id,)):
+            meters_by_record.setdefault(m["billing_record_id"], []).append(MeterResult(
+                meter_id=m["mpid_snapshot"], local_received_kwh=_optional_decimal(m["local_received_kwh"]),
+                grid_import_kwh=_optional_decimal(m["grid_import_kwh"]),
+                local_supplied_kwh=_optional_decimal(m["local_supplied_kwh"]),
+                grid_export_kwh=_optional_decimal(m["grid_export_kwh"])))
         source_rows = conn.execute(
             "SELECT * FROM billing_sources WHERE billing_run_id = ? ORDER BY filename",
             (run_id,),
@@ -1168,9 +1370,10 @@ def get_billing_run(db_path: Path, run_id: int) -> BillingRunDetail:
     line_items = [
         BillingLineItem(
             id=r["id"],
-            participant_id=r["participant_id"],
+            participant_id=r["participant_code_snapshot"],
             participant_label=r["participant_label"],
-            meter_ids=r["meter_ids"].split(",") if r["meter_ids"] else [],
+            meter_ids=[m.meter_id for m in meters_by_record.get(r["id"], [])],
+            meters=meters_by_record.get(r["id"], []),
             local_received_kwh=Decimal(r["local_received_kwh"]),
             local_amount_chf=Decimal(r["local_amount_chf"]),
             grid_import_kwh=Decimal(r["grid_import_kwh"]),
@@ -1188,4 +1391,21 @@ def get_billing_run(db_path: Path, run_id: int) -> BillingRunDetail:
         BillingSourceFile(id=r["id"], filename=r["filename"], sha256=r["sha256"], origin=r["origin"])
         for r in source_rows
     ]
-    return BillingRunDetail(run=_row_to_run(row), line_items=line_items, sources=sources)
+    return BillingRunDetail(run=_row_to_run(row, prices), line_items=line_items, sources=sources)
+
+
+def list_meter_days(db_path: Path, run_id: int) -> list[MeterDay]:
+    """The frozen daily values per metering point of a run (empty for runs taken over from schema 18)."""
+    with connect(db_path) as conn:
+        if conn.execute("SELECT 1 FROM billing_runs WHERE id = ? AND community_id = ?",
+                        (run_id, _leg(conn))).fetchone() is None:
+            raise BillingWorkflowError(f"Abrechnung {run_id} wurde nicht gefunden.")
+        rows = conn.execute("SELECT * FROM billing_meter_days WHERE billing_run_id = ? ORDER BY mpid_snapshot, day",
+                            (run_id,)).fetchall()
+    return [MeterDay(
+        meter_id=r["mpid_snapshot"], day=str_to_date(r["day"]), slot_count=r["slot_count"],
+        billed_slot_count=r["billed_slot_count"], import_kwh=Decimal(r["import_kwh"]),
+        export_kwh=Decimal(r["export_kwh"]), local_received_kwh=Decimal(r["local_received_kwh"]),
+        local_supplied_kwh=Decimal(r["local_supplied_kwh"]), grid_import_kwh=Decimal(r["grid_import_kwh"]),
+        grid_export_kwh=Decimal(r["grid_export_kwh"]),
+    ) for r in rows]

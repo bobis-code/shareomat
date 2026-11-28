@@ -15,7 +15,6 @@ from decimal import Decimal
 import pytest
 
 import shareomat.database.contract_versions as contract_versions_module
-import shareomat.database.membership_migration as migration
 from shareomat.config import PathConfig, RuntimeConfig, _parse_paperless
 from shareomat.core.paperless import PaperlessValueError, document_link, normalize_base_url, parse_number
 from shareomat.database.audit import list_events
@@ -123,7 +122,7 @@ def _billed(db, day, participant="p2"):
 @pytest.mark.parametrize("order", list(itertools.permutations(["issue", "sign", "report", "confirm"])))
 def test_any_order_gives_the_same_result(db, monkeypatch, order):
     v1 = _v1(db, monkeypatch)
-    a = assign_contract(db, "p2", v1.id, v1.tariff_id, joined_at=date(2026, 1, 1))
+    a = assign_contract(db, "p2", v1.id, joined_at=date(2026, 1, 1))
     steps = {
         "issue": lambda: mark_declaration_issued(db, a.id, date(2025, 11, 1)),
         "sign": lambda: _sign(db, a.id),
@@ -142,7 +141,7 @@ def test_any_order_gives_the_same_result(db, monkeypatch, order):
 
 def test_report_before_signature_bills_only_once_signed(db, monkeypatch):
     v1 = _v1(db, monkeypatch)
-    a = assign_contract(db, "p2", v1.id, v1.tariff_id, joined_at=date(2026, 1, 1))
+    a = assign_contract(db, "p2", v1.id, joined_at=date(2026, 1, 1))
     mark_vnb_notified(db, a.id, date(2025, 11, 1))
     assert _billed(db, date(2026, 1, 15)) == (False, "Beitritt nicht unterschrieben")
     _sign(db, a.id)
@@ -151,7 +150,7 @@ def test_report_before_signature_bills_only_once_signed(db, monkeypatch):
 
 def test_a_second_meter_counts_from_its_own_start(db, monkeypatch):
     v1 = _v1(db, monkeypatch)
-    a = assign_contract(db, "p2", v1.id, v1.tariff_id, joined_at=date(2026, 1, 1))
+    a = assign_contract(db, "p2", v1.id, joined_at=date(2026, 1, 1))
     _sign(db, a.id)
     create_meter(db, Meter(METER.format(22), "p2", "Zähler 2b", "consumer", valid_from=date(2026, 3, 1)))
     resolver = EligibilityResolver(db)
@@ -164,7 +163,7 @@ def test_a_second_meter_counts_from_its_own_start(db, monkeypatch):
 
 def test_work_on_the_old_version_counts_in_the_announced_one(db, monkeypatch):
     v1 = _v1(db, monkeypatch)
-    rows = {p: assign_contract(db, p, v1.id, v1.tariff_id, joined_at=date(2026, 1, 1)) for p in ("p2", "p3", "p4")}
+    rows = {p: assign_contract(db, p, v1.id, joined_at=date(2026, 1, 1)) for p in ("p2", "p3", "p4")}
     _sign(db, rows["p2"].id)
     _sign(db, rows["p4"].id)
     mark_vnb_notified(db, rows["p4"].id, date(2025, 11, 1))
@@ -186,7 +185,7 @@ def test_work_on_the_old_version_counts_in_the_announced_one(db, monkeypatch):
 def test_new_member_of_the_current_version_also_joins_the_announced_one(db, monkeypatch):
     v1 = _v1(db, monkeypatch)
     v2 = _successor(db, monkeypatch, date(2026, 9, 1), date(2027, 6, 1), representative_city="Neudorf")
-    a = assign_contract(db, "p2", v1.id, v1.tariff_id, joined_at=date(2026, 10, 1))
+    a = assign_contract(db, "p2", v1.id, joined_at=date(2026, 10, 1))
     [carried] = list_assignments_for_version(db, v2.id)
     assert carried.participant_id == "p2" and carried.membership_id == a.membership_id
     checklist = build_checklist(db, today=date(2026, 11, 16))
@@ -195,13 +194,13 @@ def test_new_member_of_the_current_version_also_joins_the_announced_one(db, monk
 
 def test_re_entry_is_a_new_membership_with_its_own_signature(db, monkeypatch):
     v1 = _v1(db, monkeypatch)
-    first = assign_contract(db, "p2", v1.id, v1.tariff_id, joined_at=date(2026, 1, 1))
+    first = assign_contract(db, "p2", v1.id, joined_at=date(2026, 1, 1))
     _sign(db, first.id)
     record_departure(db, first.id, date(2026, 3, 31), reason="Umzug")
     with pytest.raises(ParticipantContractError, match="bereits"):
-        assign_contract(db, "p3", v1.id, v1.tariff_id, joined_at=date(2026, 1, 1)) and \
-            assign_contract(db, "p3", v1.id, v1.tariff_id, joined_at=date(2026, 1, 1))
-    second = assign_contract(db, "p2", v1.id, v1.tariff_id, joined_at=date(2026, 7, 1))
+        assign_contract(db, "p3", v1.id, joined_at=date(2026, 1, 1)) and \
+            assign_contract(db, "p3", v1.id, joined_at=date(2026, 1, 1))
+    second = assign_contract(db, "p2", v1.id, joined_at=date(2026, 7, 1))
     assert second.membership_id != first.membership_id and second.accepted_at is None
     assert len(list_memberships(db, "p2")) == 2
     assert _billed(db, date(2026, 2, 15)) == (True, "")                       # first membership
@@ -216,7 +215,7 @@ def test_re_entry_is_a_new_membership_with_its_own_signature(db, monkeypatch):
 
 def test_consent_version_needs_consent_not_a_notice(db, monkeypatch):
     v1 = _v1(db, monkeypatch)
-    a = assign_contract(db, "p2", v1.id, v1.tariff_id, joined_at=date(2026, 1, 1))
+    a = assign_contract(db, "p2", v1.id, joined_at=date(2026, 1, 1))
     _sign(db, a.id)
     v2 = _successor(db, monkeypatch, date(2026, 9, 1), date(2027, 1, 1), local_rate_chf_kwh=Decimal("0.12"),
                     feed_in_rate_chf_kwh=Decimal("0.115"), consent_of_all=True)
@@ -227,7 +226,7 @@ def test_consent_version_needs_consent_not_a_notice(db, monkeypatch):
         mark_consent(db, row.id, date(2026, 9, 6))
     mark_consent(db, row.id, date(2026, 9, 6), evidence="unterschriebene Änderung")
     assert _billed(db, date(2027, 1, 15)) == (True, "")
-    new = assign_contract(db, "p3", v2.id, v2.tariff_id, joined_at=date(2027, 1, 1))
+    new = assign_contract(db, "p3", v2.id, joined_at=date(2027, 1, 1))
     _sign(db, new.id, date(2026, 9, 7))                    # signed v2 itself: no consent needed
     assert _billed(db, date(2027, 1, 15), "p3") == (True, "")
 
@@ -240,7 +239,7 @@ def test_contract_page_shows_consent_of_the_participant_not_only_the_grid_operat
 
     get_state().register_db(db)
     v1 = _v1(db, monkeypatch)
-    a = assign_contract(db, "p2", v1.id, v1.tariff_id, joined_at=date(2026, 1, 1))
+    a = assign_contract(db, "p2", v1.id, joined_at=date(2026, 1, 1))
     _sign(db, a.id)
     mark_vnb_notified(db, a.id, date(2025, 11, 2))
     mark_vnb_confirmed(db, a.id, date(2025, 12, 5), date(2026, 1, 1))
@@ -292,11 +291,10 @@ def test_open_version_is_still_closed_by_its_successor(db, monkeypatch):
 
 @pytest.fixture
 def released(tmp_path, monkeypatch):
-    """The clean 0.6.12 reference after migration: has a released run for March 2026."""
-    monkeypatch.setattr(migration, "_today", lambda: date(2026, 11, 16))
+    """The clean 0.6.12 reference, migrated to schema 18 with 0.6.35 (frozen) and here to 19: a released run for March 2026."""
     path = tmp_path / "ref" / "shareomat.db"
     path.parent.mkdir()
-    with gzip.open(FIXTURES / "v17_clean.db.gz", "rb") as src, path.open("wb") as dst:
+    with gzip.open(FIXTURES / "v18_clean.db.gz", "rb") as src, path.open("wb") as dst:
         shutil.copyfileobj(src, dst)
     init_db(path)
     for n in ("archive", "reports", "state"):
@@ -378,7 +376,7 @@ def _data_version(db):
 
 def test_collective_notice_preview_writes_nothing_and_apply_stores_per_participant(db, monkeypatch):
     v1 = _v1(db, monkeypatch)
-    rows = {p: assign_contract(db, p, v1.id, v1.tariff_id, joined_at=date(2026, 1, 1)) for p in ("p2", "p3", "p4")}
+    rows = {p: assign_contract(db, p, v1.id, joined_at=date(2026, 1, 1)) for p in ("p2", "p3", "p4")}
     for r in rows.values():
         _sign(db, r.id)
     record_departure(db, rows["p4"].id, date(2027, 6, 30), reason="Wegzug")
@@ -407,8 +405,8 @@ def test_collective_notice_preview_writes_nothing_and_apply_stores_per_participa
 
 def test_collective_confirmation_checks_every_participant(db, monkeypatch):
     v1 = _v1(db, monkeypatch)
-    early = assign_contract(db, "p2", v1.id, v1.tariff_id, joined_at=date(2026, 1, 1))
-    late = assign_contract(db, "p3", v1.id, v1.tariff_id, joined_at=date(2026, 3, 1))
+    early = assign_contract(db, "p2", v1.id, joined_at=date(2026, 1, 1))
+    late = assign_contract(db, "p3", v1.id, joined_at=date(2026, 3, 1))
     result = apply_batch(db, "vnb_confirmed", [early.id, late.id], recorded_by="admin", day=date(2025, 12, 20),
                          effective_start=date(2026, 2, 1), evidence="Schreiben EBL", paperless_id=42,
                          paperless_asn=7)
@@ -420,7 +418,7 @@ def test_collective_confirmation_checks_every_participant(db, monkeypatch):
 def test_an_unexpected_error_stores_nothing(db, monkeypatch):
     import shareomat.database.participant_contract as pc
     v1 = _v1(db, monkeypatch)
-    rows = [assign_contract(db, p, v1.id, v1.tariff_id, joined_at=date(2026, 1, 1)).id for p in ("p2", "p3")]
+    rows = [assign_contract(db, p, v1.id, joined_at=date(2026, 1, 1)).id for p in ("p2", "p3")]
     calls = []
     original = pc._update_membership
 
@@ -457,7 +455,7 @@ def test_paperless_url_and_numbers_are_validated():
 
 def test_paperless_number_alone_is_enough_evidence(db, monkeypatch):
     v1 = _v1(db, monkeypatch)
-    a = assign_contract(db, "p2", v1.id, v1.tariff_id, joined_at=date(2026, 1, 1))
+    a = assign_contract(db, "p2", v1.id, joined_at=date(2026, 1, 1))
     signed = mark_accepted(db, a.id, date(2025, 12, 1), method="scan", signed_by="Test", paperless_id=123,
                            paperless_asn=45)
     assert signed.signature_evidence == "paperless" and signed.signed_paperless_id == 123
@@ -488,7 +486,7 @@ def test_checklist_reads_only_and_follows_the_billing_rule(released):
 
 def test_checklist_names_what_is_missing(db, monkeypatch):
     v1 = _v1(db, monkeypatch)
-    a = assign_contract(db, "p2", v1.id, v1.tariff_id, joined_at=date(2026, 1, 1))
+    a = assign_contract(db, "p2", v1.id, joined_at=date(2026, 1, 1))
     mark_vnb_notified(db, a.id, date(2025, 11, 1))
     rows = {r.participant.participant_id: r for r in build_checklist(db, today=date(2026, 11, 16)).rows}
     assert rows["p2"].points["contract"].state == OPEN and "Unterschrift" in rows["p2"].points["contract"].text
@@ -507,7 +505,7 @@ def test_checklist_with_many_participants_stays_fast(db, monkeypatch):
         pid = f"m{n:03d}"
         create_participant(db, Participant(pid, f"Mitglied {n}", email=f"{pid}@example.ch"))
         create_meter(db, Meter(f"CH9{n:030d}", pid, "Zähler", "consumer"))
-        assign_contract(db, pid, v1.id, v1.tariff_id, joined_at=date(2026, 1, 1))
+        assign_contract(db, pid, v1.id, joined_at=date(2026, 1, 1))
     started = time.monotonic()
     checklist = build_checklist(db, today=date(2026, 11, 16))
     assert len(checklist.rows) == 204 and time.monotonic() - started < 20
@@ -523,7 +521,7 @@ def _prepare_server_data(srv, monkeypatch):
         create_participant(db, Participant(f"p{n}", f"Haus {n}", email=f"p{n}@example.ch"))
         create_meter(db, Meter(METER.format(n), f"p{n}", f"Zähler {n}", "consumer"))
     v1 = _v1(db, monkeypatch)
-    return {p: assign_contract(db, p, v1.id, v1.tariff_id, joined_at=date(2026, 1, 1)) for p in ("p2", "p3")}
+    return {p: assign_contract(db, p, v1.id, joined_at=date(2026, 1, 1)) for p in ("p2", "p3")}
 
 
 def test_checklist_page_forms_come_back_to_the_participant(server, monkeypatch):  # noqa: F811

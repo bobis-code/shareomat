@@ -565,7 +565,8 @@ def test_coordinator_writes_nothing_when_the_store_is_the_main_database(tmp_path
     with caplog.at_level(logging.ERROR, logger="main"):
         app._run_coordinator_tasks(host, _leg_config(), db)
     assert "coordinator step failed" in caplog.text and "ncmd" not in client.events
-    assert latest_computed_at(db, scope="leg") is None
+    with sqlite3.connect(db) as conn:       # nothing written: shareomat.db has no forecast table since schema 19
+        assert conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE name = 'consumption_forecasts'").fetchone()[0] == 0
 
 
 def test_coordinator_data_survive_a_controlled_shutdown(tmp_path):

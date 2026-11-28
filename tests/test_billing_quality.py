@@ -29,7 +29,7 @@ from shareomat.database.community import save_community
 from shareomat.database.meters import create_meter
 from shareomat.database.participants import create_participant
 from shareomat.database.sqlite import init_db
-from shareomat.database.tariffs import create_tariff
+from tests.contract_price import enroll_all, publish_price, remove_contracts
 from shareomat.models.community import Community
 from shareomat.models.meter import Meter
 from shareomat.models.participant import Participant
@@ -51,7 +51,7 @@ def db_path(tmp_path):
     create_meter(path, Meter(M1, "solar", "PV", "producer"))
     create_meter(path, Meter(M2, "cons_a", "Bezug", "consumer"))
     create_meter(path, Meter(M3, "prosumer", "Haus", "producer_consumer"))
-    create_tariff(path, Tariff(
+    publish_price(path, Tariff(
         local_rate_chf_kwh=Decimal("0.11"), grid_rate_chf_kwh=Decimal("0"),
         feed_in_rate_chf_kwh=Decimal("0.11"), valid_from=date(2020, 1, 1),
     ))
@@ -284,6 +284,7 @@ def test_contract_without_signed_members_cannot_be_released(db_path, runtime, mo
             return date(2027, 5, 1)
 
     monkeypatch.setattr(cv, "date", _Today)
+    remove_contracts(db_path)                    # this test publishes its own contract, nobody signed
     save_community(db_path, Community(community_id="ZEV-001", name="Test", vnb_confirmed_start=date(2027, 6, 1)))
     use_official_data(db_path)   # save_community replaced the community, its receiver EIC included
     publish_version(db_path, save_draft_version(db_path, ContractVersion(
@@ -318,6 +319,7 @@ def test_cents_reconcile_with_three_consumers(db_path, runtime):
     create_participant(db_path, Participant("cons_c", "Consumer C"))
     create_meter(db_path, Meter(M4, "cons_b", "Bezug B", "consumer"))
     create_meter(db_path, Meter(M5, "cons_c", "Bezug C", "consumer"))
+    enroll_all(db_path)                          # they join after the test price was published
     rows = [("2027-07-01T10:00:00+00:00", M1, "0.42", "export"),
             ("2027-07-01T10:00:00+00:00", M3, "0", "import"), ("2027-07-01T10:00:00+00:00", M3, "0", "export")]
     rows += [("2027-07-01T10:00:00+00:00", m, "0.14", "import") for m in (M2, M4, M5)]

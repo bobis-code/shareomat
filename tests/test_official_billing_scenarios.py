@@ -35,7 +35,7 @@ from shareomat.database.community import save_community
 from shareomat.database.meters import create_meter
 from shareomat.database.participants import create_participant
 from shareomat.database.sqlite import init_db
-from shareomat.database.tariffs import create_tariff
+from tests.contract_price import publish_price
 from shareomat.models.community import Community
 from shareomat.models.meter import Meter
 from shareomat.models.participant import Participant
@@ -60,14 +60,15 @@ _ROWS = [
     ("2024-06-01T12:45:00+00:00", B, "0.3", "import"),
 ]
 
-# local rate 0.10, grid rate 0.25 CHF/kWh
+# local rate 0.10 CHF/kWh. The grid amount is 0 since schema 19: the contract has no grid rate (it was a
+# control value only, never billed; ADR-0014 pt. 4).
 _EXPECTED = {
     "solar": dict(local_supplied_kwh="1.3", grid_export_kwh="0.5", local_received_kwh="0", grid_import_kwh="0",
                   local_amount_chf="0", grid_amount_chf="0"),
     "cons_a": dict(local_supplied_kwh="0", grid_export_kwh="0", local_received_kwh="0.8", grid_import_kwh="0.6",
-                   local_amount_chf="0.08", grid_amount_chf="0.15"),
+                   local_amount_chf="0.08", grid_amount_chf="0"),
     "cons_b": dict(local_supplied_kwh="0", grid_export_kwh="0", local_received_kwh="0.5", grid_import_kwh="0.4",
-                   local_amount_chf="0.05", grid_amount_chf="0.10"),
+                   local_amount_chf="0.05", grid_amount_chf="0"),
 }
 
 
@@ -85,7 +86,7 @@ def preview(tmp_path_factory):
                                    ("cons_b", "Consumer B", B, "consumer")):
         create_participant(db, Participant(pid, name))
         create_meter(db, Meter(meter, pid, name, role))
-    create_tariff(db, Tariff(local_rate_chf_kwh=Decimal("0.10"), grid_rate_chf_kwh=Decimal("0.25"),
+    publish_price(db, Tariff(local_rate_chf_kwh=Decimal("0.10"), grid_rate_chf_kwh=Decimal("0.25"),
                              feed_in_rate_chf_kwh=Decimal("0.05"), valid_from=date(2020, 1, 1)))
     deliver(db, root, _ROWS)
     return compute_billing_preview(db, RuntimeConfig(paths=PathConfig(**paths)), DAY, DAY)

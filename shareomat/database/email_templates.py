@@ -23,7 +23,7 @@ from pathlib import Path
 
 from shareomat.core.email_templates import TEMPLATE_SPECS, spec_for, validate_template
 from shareomat.database.audit import record_event
-from shareomat.database.community import ensure_community_row_id
+from shareomat.database.setting_store import delete_settings, read_settings, write_setting
 from shareomat.database.sqlite import connect, now_iso
 from shareomat.models.email_template import EmailTemplate
 
@@ -46,11 +46,7 @@ def get_email_template(db_path: Path, kind: str) -> EmailTemplate:
     spec = spec_for(kind)
     subject_key, body_key = _keys(kind)
     with connect(db_path) as conn:
-        rows = conn.execute(
-            "SELECT setting_key, setting_value, updated_at FROM settings WHERE setting_key IN (?, ?)",
-            (subject_key, body_key),
-        ).fetchall()
-    stored = {r["setting_key"]: r for r in rows}
+        stored = read_settings(conn, [subject_key, body_key])
     if subject_key not in stored or body_key not in stored:
         return EmailTemplate(kind=kind, subject=spec.default_subject, body=spec.default_body, is_default=True)
     return EmailTemplate(
@@ -74,17 +70,8 @@ def save_email_template(db_path: Path, kind: str, subject: str, body: str) -> Em
     now = now_iso()
     with connect(db_path) as conn:
         with conn:
-            community_row_id = ensure_community_row_id(conn)
             for key, value in ((subject_key, subject), (body_key, body)):
-                conn.execute(
-                    """
-                    INSERT INTO settings (community_id, setting_key, setting_value, updated_at)
-                    VALUES (?, ?, ?, ?)
-                    ON CONFLICT(community_id, setting_key)
-                    DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at
-                    """,
-                    (community_row_id, key, value, now),
-                )
+                write_setting(conn, key, value, now)
             record_event(conn, _AUDIT_ENTITY, kind, "saved", f"Betreff: {subject}")
     return get_email_template(db_path, kind)
 
@@ -94,6 +81,6 @@ def reset_email_template(db_path: Path, kind: str) -> EmailTemplate:
     subject_key, body_key = _keys(kind)
     with connect(db_path) as conn:
         with conn:
-            conn.execute("DELETE FROM settings WHERE setting_key IN (?, ?)", (subject_key, body_key))
+            delete_settings(conn, [subject_key, body_key])
             record_event(conn, _AUDIT_ENTITY, kind, "reset", "Standardtext wiederhergestellt")
     return get_email_template(db_path, kind)

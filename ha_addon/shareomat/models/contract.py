@@ -66,19 +66,16 @@ class ContractVersion:
     status: str
     contract_text_snapshot: str
 
-    # Pricing (source for the tariff created at publish time). The LEG sets its
-    # own price: local_rate_chf_kwh (LEG-Bezugspreis) and admin_fee_chf_kwh are
+    # Pricing: the only source of the LEG price since schema 19 (ADR-0012 pt. 2).
+    # The LEG sets its own price: local_rate_chf_kwh (LEG-Bezugspreis) and admin_fee_chf_kwh are
     # entered, feed_in_rate = local_rate - admin_fee (Produzentenvergütung) is
     # derived — see shareomat.web.pages.contract._compute_rates.
     #
     # vnb_reference_price_* / reference_product are an informational snapshot of
     # the grid-operator product the LEG compares itself with (picked from the
-    # "Tarife" tab); they never feed into the LEG price. price_reduction_* are
-    # legacy fields from the old "reference minus reduction" input and stay 0/None.
+    # "Tarife" tab); they never feed into the LEG price.
     vnb_reference_price_chf_kwh: Decimal = Decimal("0")
-    price_reduction_chf_kwh: Decimal = Decimal("0")
     vnb_reference_price_nt_chf_kwh: Decimal | None = None
-    price_reduction_nt_chf_kwh: Decimal | None = None
     reference_product: str = ""
     local_rate_chf_kwh: Decimal = Decimal("0")
     local_rate_nt_chf_kwh: Decimal | None = None
@@ -113,7 +110,6 @@ class ContractVersion:
 
     # Traceability, set only by publish_version()/left NULL on drafts —
     # lets withdraw_version() undo exactly what publishing did.
-    tariff_id: int | None = None
     supersedes_version_id: int | None = None
 
     # Provenance of contract_text_snapshot: template_sha256 identifies the

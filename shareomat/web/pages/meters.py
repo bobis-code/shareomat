@@ -14,8 +14,11 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 
+from shareomat.database.meter_assignments import REASON_CHANGE, REASON_CORRECTION, list_assignments
 from shareomat.database.meters import (
+    change_meter_assignment,
     create_meter,
+    end_meter_assignment,
     get_meter,
     list_meters,
     set_meter_active,
@@ -41,6 +44,8 @@ from shareomat.web.rendering import (
 from shareomat.web.state import get_state
 
 _MAX_KWP = Decimal("100000")
+# Why a metering point changes hands (meter_assignments.reason).
+_ASSIGNMENT_REASONS = (REASON_CHANGE, "Mieterwechsel", "Eigentümerwechsel", "Zählerwechsel", REASON_CORRECTION)
 _MAX_CONNECTION_POWER_LEN = 40
 
 
@@ -130,6 +135,8 @@ def handle_get(ctx: RequestContext) -> str:
         return render_page(
             "meters/form.html", ctx, "meters",
             meter=meter, participants=participants, meter_roles=METER_ROLES, storage_hint=METER_ROLE_STORAGE_HINT,
+            assignments=list_assignments(ctx.db_path, meter.meter_id),
+            assignment_reasons=_ASSIGNMENT_REASONS,
         )
 
     return render_page("placeholders/coming_soon.html", ctx, "meters",
@@ -157,13 +164,44 @@ def handle_post(ctx: RequestContext) -> str | None:
         get_state().set_flash(f"Messpunkt '{new_id}' gespeichert.", ok=True)
         return None
 
+    if len(ctx.segments) == 2 and ctx.segments[1] == "assignment":
+        meter_id = ctx.segments[0]
+        valid_from = form_date(ctx, "assignment_from")
+        if valid_from is None:
+            raise FormError("„Ab“ ist erforderlich.")
+        reason = ctx.form.get("assignment_reason", REASON_CHANGE)
+        if reason not in _ASSIGNMENT_REASONS:
+            raise FormError("Unbekannter Grund.")
+        participant_id = form_required(ctx, "assignment_participant", label="Teilnehmer")
+        try:
+            change_meter_assignment(ctx.db_path, meter_id, participant_id, valid_from, reason=reason)
+        except ValueError as exc:
+            raise FormError(str(exc))
+        get_state().set_flash(f"Messpunkt '{meter_id}' gehört ab {valid_from:%d.%m.%Y} zu {participant_id}.", ok=True)
+        return None
+
+    if len(ctx.segments) == 2 and ctx.segments[1] == "assignment-end":
+        meter_id = ctx.segments[0]
+        last_day = form_date(ctx, "assignment_until")
+        if last_day is None:
+            raise FormError("„Bis“ ist erforderlich.")
+        try:
+            end_meter_assignment(ctx.db_path, meter_id, last_day)
+        except ValueError as exc:
+            raise FormError(str(exc))
+        get_state().set_flash(f"Zuordnung von Messpunkt '{meter_id}' endet am {last_day:%d.%m.%Y}.", ok=True)
+        return None
+
     if len(ctx.segments) == 2 and ctx.segments[1] == "toggle":
         meter_id = ctx.segments[0]
         meter = get_meter(ctx.db_path, meter_id)
         if meter is None:
             raise FormError(f"Messpunkt '{meter_id}' wurde nicht gefunden.")
-        set_meter_active(ctx.db_path, meter_id, not meter.active)
-        state = "aktiviert" if not meter.active else "deaktiviert"
+        try:
+            set_meter_active(ctx.db_path, meter_id, not meter.active)
+        except ValueError as exc:
+            raise FormError(str(exc))
+        state = "aktiviert" if not meter.active else "archiviert"
         get_state().set_flash(f"Messpunkt '{meter_id}' {state}.", ok=True)
         return None
 

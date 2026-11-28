@@ -24,7 +24,7 @@ from tests.test_participant_workflow_0613 import _sign, _v1, db  # noqa: F401  (
 @pytest.fixture
 def joined(db, monkeypatch, tmp_path, smtp_server, fake_pdf):  # noqa: F811
     version = _v1(db, monkeypatch)
-    assignment = assign_contract(db, "p2", version.id, version.tariff_id, joined_at=date(2026, 1, 1))
+    assignment = assign_contract(db, "p2", version.id, joined_at=date(2026, 1, 1))
     for name in ("inbox", "archive", "reports", "state"):
         (tmp_path / name).mkdir()
     runtime = RuntimeConfig(paths=PathConfig(inbox=tmp_path / "inbox", archive=tmp_path / "archive",

@@ -41,9 +41,15 @@ class AuditEvent:
 
 def record_event(conn: sqlite3.Connection, entity: str, entity_id, action: str, detail: str = "") -> None:
     """Append one event inside the caller's transaction, with the acting user (or "system")."""
+    from shareomat.database.community import current_community_row_id
+    from shareomat.database.schema import INSTALLATION_AUDIT_ENTITIES
+
+    # The LEG the event belongs to; events of the installation (login, backup, secrets) have none.
+    community_id = None if entity in INSTALLATION_AUDIT_ENTITIES else current_community_row_id(conn)
     conn.execute(
-        "INSERT INTO audit_events (occurred_at, entity, entity_id, action, detail, actor) VALUES (?, ?, ?, ?, ?, ?)",
-        (now_iso(), entity, str(entity_id), action, detail, current_actor()),
+        "INSERT INTO audit_events (community_id, occurred_at, entity, entity_id, action, detail, actor) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (community_id, now_iso(), entity, str(entity_id), action, detail, current_actor()),
     )
 
 

@@ -17,7 +17,7 @@ from shareomat.database.meters import create_meter
 from shareomat.database.participants import create_participant
 from shareomat.database.sdat_store import established_community_id, list_documents, load_official_values
 from shareomat.database.sqlite import init_db
-from shareomat.database.tariffs import create_tariff
+from tests.contract_price import publish_price
 from shareomat.models.community import Community
 from shareomat.models.meter import Meter
 from shareomat.models.participant import Participant
@@ -50,7 +50,7 @@ def leg(tmp_path):
     for pid, meter_id, role in (("test-load", CONSUMER, "consumer"), ("test-pv", PRODUCER, "producer")):
         create_participant(db, Participant(pid, pid, address_line="Beispielweg 0", postal_code="0000", city="Testort"))
         create_meter(db, Meter(meter_id, pid, pid, role))
-    create_tariff(db, Tariff(local_rate_chf_kwh=Decimal("0.10"), grid_rate_chf_kwh=Decimal("0"),
+    publish_price(db, Tariff(local_rate_chf_kwh=Decimal("0.10"), grid_rate_chf_kwh=Decimal("0"),
                              feed_in_rate_chf_kwh=Decimal("0.10"), valid_from=date(2026, 1, 1)))
     paths = {}
     for name in ("inbox", "archive", "reports", "state"):
@@ -256,7 +256,7 @@ def test_official_energy_of_a_meter_not_billed_that_day_blocks(leg):
     db, runtime, tmp = leg
     _import(db, tmp, "e66.xml", _official_day())
     with sqlite3.connect(db) as conn:
-        conn.execute("UPDATE meters SET valid_from = '2026-12-05' WHERE meter_id = ?", (PRODUCER,))
+        conn.execute("UPDATE meters SET valid_from = '2026-12-05' WHERE mpid = ?", (PRODUCER,))
     hard = billing.compute_billing_preview(db, runtime, DAY, DAY).availability.hard_issues
     assert any(PRODUCER in issue and "nicht abrechnungsberechtigt" in issue for issue in hard)
 

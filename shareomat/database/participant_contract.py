@@ -41,6 +41,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from shareomat.database.audit import record_event
+from shareomat.database.community import current_community_row_id
 from shareomat.database.sqlite import connect, date_to_str, now_iso, str_to_date
 
 
@@ -54,7 +55,6 @@ class ParticipantContractAssignment:
 
     participant_id: str        # business key (Participant.participant_id), not the row id
     contract_version_id: int
-    tariff_id: int | None
     joined_at: date | None     # ── from the membership ──
     left_at: date | None
     accepted_at: date | None   # ── effective signature (this row or an earlier version of the membership) ──
@@ -146,8 +146,8 @@ ACCEPTANCE_METHODS = {
 # ── Private helpers ─────────────────────────────────────────────────────────
 
 _SELECT = """
-    SELECT pc.*, p.participant_id AS participant_business_id, cv.version AS version_number,
-           cv.consent_based AS version_consent_based,
+    SELECT pc.*, p.participant_code AS participant_business_id, m.participant_id AS m_participant_id,
+           cv.version AS version_number, cv.consent_based AS version_consent_based,
            m.joined_at AS m_joined_at, m.left_at AS m_left_at, m.exit_reason AS m_exit_reason,
            m.vnb_notified_at AS m_vnb_notified_at, m.vnb_confirmed_at AS m_vnb_confirmed_at,
            m.effective_start_at AS m_effective_start_at, m.review_note AS m_review_note,
@@ -156,9 +156,9 @@ _SELECT = """
            m.vnb_confirmed_paperless_id AS m_vnb_confirmed_paperless_id,
            m.vnb_confirmed_paperless_asn AS m_vnb_confirmed_paperless_asn
     FROM participant_contract pc
-    JOIN participants p ON p.id = pc.participant_id
-    JOIN contract_versions cv ON cv.id = pc.contract_version_id
     JOIN memberships m ON m.id = pc.membership_id
+    JOIN participants p ON p.id = m.participant_id
+    JOIN contract_versions cv ON cv.id = pc.contract_version_id
 """
 
 
@@ -210,7 +210,6 @@ def _row_to_assignment(row: sqlite3.Row, signature) -> ParticipantContractAssign
     return ParticipantContractAssignment(
         participant_id=row["participant_business_id"],
         contract_version_id=row["contract_version_id"],
-        tariff_id=row["tariff_id"],
         joined_at=str_to_date(row["m_joined_at"]),
         left_at=str_to_date(row["m_left_at"]),
         accepted_at=str_to_date(sig["accepted_at"]) if sig else None,
@@ -264,8 +263,13 @@ def _row_to_assignment(row: sqlite3.Row, signature) -> ParticipantContractAssign
 
 
 def load_assignments(conn, where: str, params: tuple) -> list[ParticipantContractAssignment]:
-    """Assignments matching `where` (SQL on pc/p/cv/m), with effective signatures. For this package only."""
-    rows = conn.execute(f"{_SELECT} WHERE {where} ORDER BY p.participant_id, m.joined_at, pc.id", params).fetchall()
+    """Assignments of the current LEG matching `where` (SQL on pc/p/cv/m), with effective signatures.
+
+    For this package only. The LEG is always part of the filter, so an id of another LEG finds nothing.
+    """
+    leg = current_community_row_id(conn)
+    rows = conn.execute(f"{_SELECT} WHERE pc.community_id = ? AND ({where}) ORDER BY p.participant_code, m.joined_at, pc.id",
+                        (leg if leg is not None else -1, *params)).fetchall()
     signatures = _signature_rows(conn, [r["membership_id"] for r in rows])
     return [
         _row_to_assignment(r, _effective_signature(signatures.get(r["membership_id"], []), r["version_number"], r["id"]))
@@ -274,7 +278,9 @@ def load_assignments(conn, where: str, params: tuple) -> list[ParticipantContrac
 
 
 def _load_for_update(conn, assignment_id: int):
-    row = conn.execute(f"{_SELECT} WHERE pc.id = ?", (assignment_id,)).fetchone()
+    leg = current_community_row_id(conn)
+    row = conn.execute(f"{_SELECT} WHERE pc.id = ? AND pc.community_id = ?",
+                       (assignment_id, leg if leg is not None else -1)).fetchone()
     if row is None:
         raise ParticipantContractError(f"Zuordnung {assignment_id} wurde nicht gefunden.")
     return row
@@ -313,7 +319,7 @@ def _update_membership(conn, membership_id: int, **values) -> None:
 
 
 def assign_contract(
-    db_path: Path, participant_id: str, contract_version_id: int, tariff_id: int | None = None, *,
+    db_path: Path, participant_id: str, contract_version_id: int, *,
     joined_at: date | None = None, accepted_at: date | None = None,
 ) -> ParticipantContractAssignment:
     """Assign `participant_id` to `contract_version_id`, within their current membership or a new one.
@@ -327,13 +333,15 @@ def assign_contract(
     now = now_iso()
     with connect(db_path) as conn:
         with conn:
+            leg = current_community_row_id(conn)
             participant_row = conn.execute(
-                "SELECT id FROM participants WHERE participant_id = ?", (participant_id,),
+                "SELECT id FROM participants WHERE community_id = ? AND participant_code = ?", (leg, participant_id),
             ).fetchone()
             if participant_row is None:
                 raise ParticipantContractError(f"Teilnehmer '{participant_id}' wurde nicht gefunden.")
             version_row = conn.execute(
-                "SELECT version, valid_from FROM contract_versions WHERE id = ?", (contract_version_id,),
+                "SELECT version, valid_from FROM contract_versions WHERE id = ? AND community_id = ?",
+                (contract_version_id, leg),
             ).fetchone()
             if version_row is None:
                 raise ParticipantContractError(f"Vertragsversion {contract_version_id} wurde nicht gefunden.")
@@ -361,27 +369,27 @@ def assign_contract(
             else:
                 membership_left = None
                 membership_id = conn.execute(
-                    "INSERT INTO memberships (participant_id, joined_at, created_at, updated_at) VALUES (?, ?, ?, ?)",
-                    (participant_row["id"], date_to_str(joined_at), now, now),
+                    "INSERT INTO memberships (community_id, participant_id, joined_at, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (leg, participant_row["id"], date_to_str(joined_at), now, now),
                 ).lastrowid
             assignment_id = conn.execute(
                 """
                 INSERT INTO participant_contract
-                    (participant_id, membership_id, contract_version_id, tariff_id, accepted_at,
-                     accepted_version, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                    (community_id, membership_id, contract_version_id, accepted_at, accepted_version, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    participant_row["id"], membership_id, contract_version_id, tariff_id,
+                    leg, membership_id, contract_version_id,
                     date_to_str(accepted_at), version_row["version"] if accepted_at else None, now,
                 ),
             ).lastrowid
             # Versions already announced for later: the new member belongs to them too
             # (as publishing would have done) — the notice for them is then open.
             later = conn.execute(
-                "SELECT id, version, valid_from, tariff_id FROM contract_versions "
-                "WHERE status = 'published' AND valid_from > ? ORDER BY valid_from",
-                (version_row["valid_from"],),
+                "SELECT id, version, valid_from FROM contract_versions "
+                "WHERE community_id = ? AND status = 'published' AND valid_from > ? ORDER BY valid_from",
+                (leg, version_row["valid_from"]),
             ).fetchall()
             carried = []
             for successor in later:
@@ -394,9 +402,9 @@ def assign_contract(
                 if exists:
                     continue
                 conn.execute(
-                    "INSERT INTO participant_contract (participant_id, membership_id, contract_version_id, tariff_id, "
-                    "created_at) VALUES (?, ?, ?, ?, ?)",
-                    (participant_row["id"], membership_id, successor["id"], successor["tariff_id"], now),
+                    "INSERT INTO participant_contract (community_id, membership_id, contract_version_id, created_at) "
+                    "VALUES (?, ?, ?, ?)",
+                    (leg, membership_id, successor["id"], now),
                 )
                 carried.append(f"v{successor['version']}")
             record_event(
@@ -416,7 +424,7 @@ def list_assignments_for_version(db_path: Path, contract_version_id: int) -> lis
 def list_assignments_for_participant(db_path: Path, participant_id: str) -> list[ParticipantContractAssignment]:
     """Every assignment of one participant over all versions and memberships."""
     with connect(db_path) as conn:
-        return load_assignments(conn, "p.participant_id = ?", (participant_id,))
+        return load_assignments(conn, "p.participant_code = ?", (participant_id,))
 
 
 def get_assignment(db_path: Path, assignment_id: int) -> ParticipantContractAssignment | None:
@@ -889,7 +897,7 @@ def _validate_membership(conn, row, merged: dict) -> None:
         raise ParticipantContractError("Das Bestätigungsdatum darf nicht in der Zukunft liegen.")
     others = conn.execute(
         "SELECT joined_at, left_at FROM memberships WHERE participant_id = ? AND id != ?",
-        (row["participant_id"], row["membership_id"]),
+        (row["m_participant_id"], row["membership_id"]),
     ).fetchall()
     for other in others:
         o_joined, o_left = str_to_date(other["joined_at"]), str_to_date(other["left_at"])

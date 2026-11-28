@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """Regression tests for participant IDs encoded in GET and POST URLs."""
 
+from datetime import date, timedelta
 from types import SimpleNamespace
 from urllib.parse import quote
 
 import pytest
 
 from shareomat.database.participants import create_participant, get_participant
-from shareomat.database.meters import create_meter, get_meter
+from shareomat.database.meters import create_meter, end_meter_assignment, get_meter
 from shareomat.database.sqlite import init_db
 from shareomat.models.participant import Participant
 from shareomat.models.meter import Meter
@@ -22,6 +23,7 @@ def _let_through_gate(handler):
     simulated handler passes the login gate."""
     handler._gate = lambda *args, **kwargs: True
     handler._check_recent_auth = lambda *args, **kwargs: None
+    handler._serve_maintenance = lambda: False
     handler._do_get = lambda: _Handler._do_get(handler)
     handler._do_post = lambda: _Handler._do_post(handler)
 
@@ -121,6 +123,8 @@ def test_meter_links_and_actions_round_trip(tmp_path, meter_id, ingress_path):
     _Handler.do_POST(handler)
     assert get_meter(db_path, meter_id).label == "Updated meter"
     assert redirects == [f"{ingress_path}/meters"]
+    # Archiving needs the assignment ended first (schema 19: the assignment decides who is billed).
+    end_meter_assignment(db_path, meter_id, date.today() - timedelta(days=1))
     handler.path = f"/meters/{encoded_id}/toggle"
     _Handler.do_POST(handler)
     assert not get_meter(db_path, meter_id).active

@@ -40,6 +40,53 @@ class BillingPeriod:
 
 
 @dataclass
+class MeterResult:
+    """The frozen result of one metering point within a line item (schema 19, E7).
+
+    The kWh are exact; None for a result taken over from schema 18, which never
+    stored values per meter (a released run is never recomputed, ADR-0001).
+    """
+
+    meter_id: str                          # metering point id (mpid) as billed
+    local_received_kwh: Decimal | None = None
+    grid_import_kwh: Decimal | None = None
+    local_supplied_kwh: Decimal | None = None
+    grid_export_kwh: Decimal | None = None
+
+
+@dataclass
+class MeterDay:
+    """Frozen values of one metering point on one local calendar day of a run (E7)."""
+
+    meter_id: str
+    day: date
+    slot_count: int            # 92 / 96 / 100 quarter hours (DST)
+    billed_slot_count: int     # quarter hours of this meter that were billed
+    import_kwh: Decimal
+    export_kwh: Decimal
+    local_received_kwh: Decimal
+    local_supplied_kwh: Decimal
+    grid_import_kwh: Decimal
+    grid_export_kwh: Decimal
+
+
+@dataclass
+class RunPrice:
+    """Which contract price applied in which part of a run (billing_run_prices, ADR-0012 pt. 2)."""
+
+    contract_version_id: int
+    valid_from: date
+    valid_until: date
+    local_rate_chf_kwh: Decimal
+    feed_in_rate_chf_kwh: Decimal
+    admin_fee_chf_kwh: Decimal
+    rate_mode: str
+    local_rate_nt_chf_kwh: Decimal | None = None
+    feed_in_rate_nt_chf_kwh: Decimal | None = None
+    label: str = ""            # "Vertrag vN"
+
+
+@dataclass
 class BillingLineItem:
     """One participant's snapshot line item within a BillingRun."""
 
@@ -61,6 +108,7 @@ class BillingLineItem:
     # these, never from the 4-dp values above (that would round twice). None for a stored line.
     local_amount_exact_chf: Decimal | None = None
     producer_credit_exact_chf: Decimal | None = None
+    meters: list[MeterResult] = field(default_factory=list)
 
 
 @dataclass
@@ -102,12 +150,9 @@ class BillingRun:
     billing_period_id: int
     version: int
     status: str  # BILLING_STATUS_DRAFT | _RELEASED | _CANCELLED
-    community_id: str
-    community_name: str
-    tariff_name: str
-    local_rate_chf_kwh: Decimal
-    grid_rate_chf_kwh: Decimal
-    feed_in_rate_chf_kwh: Decimal
+    community_id: str              # CommunityID as of the run (snapshot)
+    community_name: str            # LEG name as of the run (snapshot)
+    price_label: str               # "Vertrag v1 / Vertrag v2"
     participant_count: int
     total_local_kwh: Decimal
     total_leg_amount_chf: Decimal
@@ -122,6 +167,8 @@ class BillingRun:
     release_override_reason: str = ""
     result_fingerprint: str = ""
     money: MoneyBalance | None = None   # None for runs saved before 0.6.31
+    prices: list[RunPrice] = field(default_factory=list)
+    fingerprint_version: int = 2       # 1: computed before schema 19 (shareomat.database.billing)
     period_start: date | None = None  # joined in from billing_periods for display convenience
     period_end: date | None = None
     period_label: str = ""
@@ -166,13 +213,12 @@ class BillingPreview:
     period_start: date
     period_end: date
     availability: DataAvailability
-    tariff_name: str
-    local_rate_chf_kwh: Decimal
-    grid_rate_chf_kwh: Decimal
-    feed_in_rate_chf_kwh: Decimal
+    price_label: str
     line_items: list[BillingLineItem]
-    # Exact money totals (0.6.31); not part of the result fingerprint, which stays as before.
+    # Exact money totals (0.6.31); not part of the result fingerprint.
     money: MoneyBalance | None = None
+    prices: list[RunPrice] = field(default_factory=list)
+    meter_days: list[MeterDay] = field(default_factory=list)
 
     @property
     def total_local_kwh(self) -> Decimal:

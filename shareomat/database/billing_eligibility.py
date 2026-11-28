@@ -4,10 +4,10 @@ File: shareomat/database/billing_eligibility.py
 
 Purpose:
     Decide, per local calendar day, which meters may take part in the LEG
-    settlement: the meter must be valid that day, belong to an active
-    participant, and — once the community works with contracts — that
-    participant must be an effective member of the contract version in
-    force that day.
+    settlement: the metering point must exist that day (its lifetime), be
+    assigned to a participant that day (meter_assignments, schema 19), and
+    — once the community works with contracts — that participant must be
+    an effective member of the contract version in force that day.
 
 Part of:
     Shareomat — Swiss LEG/ZEV Settlement Engine
@@ -30,8 +30,11 @@ Notes:
     (missing grid-operator confirmation, ...) are reported as release
     blockers by shareomat.database.billing, not silently dropped here.
 
-    Installations without any published contract keep the previous
-    behaviour (active participants and valid meters only).
+    Without any published contract there is no price (ADR-0012 pt. 2):
+    the assigned meters are listed, and billing reports the days without a
+    LEG price. Archived participants and meters are not checked here: an
+    archived one has no running assignment (shareomat.database.meters), and
+    the schema-19 migration gave inactive ones none.
 """
 
 from __future__ import annotations
@@ -41,11 +44,11 @@ from datetime import date
 
 from shareomat.database.community import get_community
 from shareomat.database.contract_versions import get_contract_version_for_date, list_contract_versions
+from shareomat.database.meter_assignments import assignments_by_meter
 from shareomat.database.meters import list_meters
 from shareomat.database.participant_contract import list_assignments_for_version
-from shareomat.database.participants import list_participants
 from shareomat.leg_const import CONTRACT_STATUS_PUBLISHED, CONTRACT_STATUS_WITHDRAWN
-from shareomat.models.meter import Meter
+from shareomat.models.meter import Meter, MeterAssignment
 
 
 @dataclass
@@ -57,14 +60,21 @@ class DayEligibility:
     unconfirmed_participants: set[str] = field(default_factory=set)  # counted, but grid operator hasn't confirmed
 
 
-def _meter_valid(meter: Meter, day: date) -> bool:
-    if not meter.active:
-        return False
+def _meter_exists(meter: Meter, day: date) -> bool:
+    """The metering point's lifetime covers the day."""
     if meter.valid_from is not None and day < meter.valid_from:
         return False
     if meter.valid_until is not None and day > meter.valid_until:
         return False
     return True
+
+
+def _owner(assignments: list[MeterAssignment], day: date) -> str | None:
+    """The participant the metering point is assigned to on `day` (no overlap by construction)."""
+    for assignment in assignments:
+        if assignment.covers(day):
+            return assignment.participant_id
+    return None
 
 
 def _assignment_for_day(rows: list, day: date):
@@ -91,7 +101,7 @@ class EligibilityResolver:
     def __init__(self, db_path) -> None:
         self._db_path = db_path
         self._meters = list_meters(db_path)
-        self._active_participants = {p.participant_id for p in list_participants(db_path, include_inactive=False)}
+        self._assignments = assignments_by_meter(db_path)
         # Sticky: once a version was ever published (also if later withdrawn), the
         # community stays in contract mode — withdrawing must not fall back to
         # "every active participant is billed".
@@ -122,13 +132,10 @@ class EligibilityResolver:
                     members.setdefault(assignment.participant_id, []).append(assignment)
 
         for meter in self._meters:
-            if not meter.participant_id or meter.role == "grid":
+            if meter.role == "grid" or not _meter_exists(meter, day):
                 continue
-            if not _meter_valid(meter, day):
-                continue
-            pid = meter.participant_id
-            if pid not in self._active_participants:
-                result.excluded[meter.meter_id] = "Teilnehmer inaktiv"
+            pid = _owner(self._assignments.get(meter.meter_id, []), day)
+            if pid is None:
                 continue
             if self.contract_mode:
                 assignment = _assignment_for_day(members.get(pid, []), day)

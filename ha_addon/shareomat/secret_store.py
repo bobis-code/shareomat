@@ -189,6 +189,10 @@ def move_database_secrets(db_path: Path) -> list[str]:
 
     legacy = {"entsoe_api_token": ENTSOE_API_TOKEN}
     with connect(db_path) as conn:
+        # Schema 19 has no `settings` table any more: the migration (shareomat.database.migration19) took
+        # the token over into the store and never into the new file.
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").fetchone() is None:
+            return []
         rows = conn.execute(
             f"SELECT setting_key, setting_value FROM settings WHERE setting_key IN ({','.join('?' * len(legacy))})",
             tuple(legacy),

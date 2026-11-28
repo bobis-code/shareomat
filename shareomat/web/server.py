@@ -224,6 +224,15 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Location", location)
         self.end_headers()
 
+    def _serve_maintenance(self) -> bool:
+        """In maintenance mode every address (but the static files) gets the maintenance page, 503."""
+        info = get_state().maintenance
+        if info is None:
+            return False
+        from shareomat.web.maintenance import render_maintenance
+        self._send_html(render_maintenance(info), status=503)
+        return True
+
     def _serve_static_file(self, path: Path, content_type: str) -> None:
         if not path.is_file():
             self.send_response(404)
@@ -258,6 +267,8 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if path == "/static/banner.png":
             self._serve_static_file(_STATIC_DIR / "banner.png", "image/png")
+            return
+        if self._serve_maintenance():
             return
         if path in login.PUBLIC_PATHS:
             login.handle_public(self, "GET", path, ingress_path, None, _flatten_qs(parsed.query))
@@ -353,6 +364,8 @@ class _Handler(BaseHTTPRequestHandler):
         ingress_path = self._ingress_path()
         content_type = self.headers.get("Content-Type", "")
 
+        if self._serve_maintenance():
+            return
         if path in login.PUBLIC_PATHS:
             form = self._parse_urlencoded_form(_MAX_PUBLIC_FORM_BYTES)
             if form is not None:

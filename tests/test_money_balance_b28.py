@@ -23,7 +23,7 @@ from shareomat.database.community import save_community
 from shareomat.database.meters import create_meter
 from shareomat.database.participants import create_participant
 from shareomat.database.sqlite import connect, init_db
-from shareomat.database.tariffs import create_tariff
+from tests.contract_price import publish_price
 from shareomat.models.community import Community
 from shareomat.models.invoicing import PaymentProfile
 from shareomat.models.meter import Meter
@@ -80,7 +80,7 @@ def leg(tmp_path):
 
 def _tariff(db, *, local: str, fee: str, feed: str | None = None, valid_from=DAY, valid_until=None, name="Test"):
     feed_in = Decimal(feed) if feed is not None else Decimal(local) - Decimal(fee)
-    create_tariff(db, Tariff(local_rate_chf_kwh=Decimal(local), grid_rate_chf_kwh=Decimal("0"),
+    publish_price(db, Tariff(local_rate_chf_kwh=Decimal(local), grid_rate_chf_kwh=Decimal("0"),
                              feed_in_rate_chf_kwh=feed_in, admin_fee_chf_kwh=Decimal(fee), name=name,
                              valid_from=valid_from, valid_until=valid_until))
 
@@ -248,7 +248,7 @@ def test_a_changed_invoice_amount_is_refused(leg):
     _deliver(db, tmp, _standard_flows())
     run_id = _released(db, runtime)
     _tampered(db, "UPDATE billing_records SET charge_chf = CAST(charge_chf + 0.01 AS TEXT),"
-                  " net_amount_chf = CAST(net_amount_chf + 0.01 AS TEXT) WHERE billing_run_id = ? AND participant_id = 'c1'",
+                  " net_amount_chf = CAST(net_amount_chf + 0.01 AS TEXT) WHERE billing_run_id = ? AND participant_code_snapshot = 'c1'",
               (run_id,))
     problems = invoicing.issue_problems(db, run_id, today=ISSUED)
     assert any(p.startswith("Rappenabstimmung fehlgeschlagen: Rechnungen") for p in problems)
@@ -261,7 +261,7 @@ def test_a_balance_that_does_not_match_its_lines_is_refused(leg):
     _tariff(db, local="0.20", fee="0.02")
     _deliver(db, tmp, _standard_flows())
     run_id = _released(db, runtime)
-    _tampered(db, "UPDATE billing_records SET net_amount_chf = '1.00' WHERE billing_run_id = ? AND participant_id = 'c2'",
+    _tampered(db, "UPDATE billing_records SET net_amount_chf = '1.00' WHERE billing_run_id = ? AND participant_code_snapshot = 'c2'",
               (run_id,))
     assert any("Saldo CHF 1.00" in p for p in invoicing.issue_problems(db, run_id, today=ISSUED))
 
@@ -276,12 +276,15 @@ def test_a_changed_fee_is_refused(leg):
 
 
 def test_a_margin_without_contractual_basis_is_refused(leg):
+    """Since schema 19 every price is a contract price: such a run can't even be released, let alone invoiced."""
     db, runtime, tmp = leg
     _tariff(db, local="0.20", fee="0.01", feed="0.15")          # 0.04 per kWh nobody agreed on
     _deliver(db, tmp, _standard_flows())
-    run_id = _released(db, runtime)
-    problems = invoicing.issue_problems(db, run_id, today=ISSUED)
-    assert any("Differenz ohne vertragliche Grundlage" in p for p in problems)
+    preview = billing.compute_billing_preview(db, runtime, DAY, DAY)
+    assert any("Differenz ohne vertragliche Grundlage" in p for p in preview.availability.hard_issues)
+    run = billing.save_draft(db, preview)
+    with pytest.raises(billing.BillingWorkflowError, match="nicht übersteuerbar"):
+        billing.release_billing_run(db, run.id, runtime=runtime, override_reason="Test")
 
 
 def test_run_saved_before_0631_keeps_the_old_rule(leg):

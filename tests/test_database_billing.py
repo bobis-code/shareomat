@@ -27,7 +27,7 @@ from shareomat.database.config_builder import IncompleteConfigError
 from shareomat.database.meters import create_meter
 from shareomat.database.participants import create_participant
 from shareomat.database.sqlite import init_db
-from shareomat.database.tariffs import create_tariff
+from tests.contract_price import publish_price
 from shareomat.leg_const import (
     METER_ROLE_CONSUMER,
     METER_ROLE_PRODUCER,
@@ -73,7 +73,7 @@ def _seed_basic_community(db_path: Path, *, tariff_rate: str = "0.12", valid_fro
     create_participant(db_path, Participant("cons_a", "Consumer A"))
     create_meter(db_path, Meter(M1, "solar", "PV Meter", METER_ROLE_PRODUCER))
     create_meter(db_path, Meter(M2, "cons_a", "Meter A", METER_ROLE_CONSUMER))
-    create_tariff(db_path, Tariff(
+    publish_price(db_path, Tariff(
         local_rate_chf_kwh=Decimal(tariff_rate), grid_rate_chf_kwh=Decimal("0.28"),
         feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=valid_from,
     ))
@@ -136,7 +136,7 @@ def test_multiple_meters_per_participant_are_summed(db_path, runtime):
     create_meter(db_path, Meter(M1, "solar", "PV Meter", METER_ROLE_PRODUCER))
     create_meter(db_path, Meter(M2, "cons_a", "Meter A", METER_ROLE_CONSUMER))
     create_meter(db_path, Meter(M3, "cons_a", "Meter B", METER_ROLE_CONSUMER))
-    create_tariff(db_path, Tariff(
+    publish_price(db_path, Tariff(
         local_rate_chf_kwh=Decimal("0.12"), grid_rate_chf_kwh=Decimal("0.28"),
         feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
     ))
@@ -162,12 +162,12 @@ def test_tariff_validity_window_picks_correct_rate(db_path, runtime):
     create_participant(db_path, Participant("cons_a", "Consumer A"))
     create_meter(db_path, Meter(M1, "solar", "PV Meter", METER_ROLE_PRODUCER))
     create_meter(db_path, Meter(M2, "cons_a", "Meter A", METER_ROLE_CONSUMER))
-    create_tariff(db_path, Tariff(
+    publish_price(db_path, Tariff(
         local_rate_chf_kwh=Decimal("0.10"), grid_rate_chf_kwh=Decimal("0.20"),
         feed_in_rate_chf_kwh=Decimal("0.05"), name="2026",
         valid_from=date(2026, 1, 1), valid_until=date(2026, 12, 31),
     ))
-    create_tariff(db_path, Tariff(
+    publish_price(db_path, Tariff(
         local_rate_chf_kwh=Decimal("0.15"), grid_rate_chf_kwh=Decimal("0.30"),
         feed_in_rate_chf_kwh=Decimal("0.07"), name="2027",
         valid_from=date(2027, 1, 1),
@@ -178,8 +178,8 @@ def test_tariff_validity_window_picks_correct_rate(db_path, runtime):
     ])
 
     preview_2027 = compute_billing_preview(db_path, runtime, date(2027, 7, 1), date(2027, 7, 31))
-    assert preview_2027.tariff_name == "2027"
-    assert preview_2027.local_rate_chf_kwh == Decimal("0.15")
+    assert preview_2027.price_label == "Vertrag v2"
+    assert [p.local_rate_chf_kwh for p in preview_2027.prices] == [Decimal("0.15")]
 
 
 # ── Immutability ─────────────────────────────────────────────────────────────
@@ -195,7 +195,7 @@ def test_saved_snapshot_is_unaffected_by_later_tariff_change(db_path, runtime):
     run = save_draft(db_path, preview)
 
     # Change the LEG tariff after saving.
-    create_tariff(db_path, Tariff(
+    publish_price(db_path, Tariff(
         local_rate_chf_kwh=Decimal("0.99"), grid_rate_chf_kwh=Decimal("0.99"),
         feed_in_rate_chf_kwh=Decimal("0.99"), valid_from=date(2020, 1, 1),
     ))
@@ -203,7 +203,7 @@ def test_saved_snapshot_is_unaffected_by_later_tariff_change(db_path, runtime):
     reloaded = get_billing_run(db_path, run.id)
     consumer = next(i for i in reloaded.line_items if i.participant_id == "cons_a")
     assert consumer.local_amount_chf == Decimal("0.072")  # still the OLD 0.12 rate, not 0.99
-    assert reloaded.run.local_rate_chf_kwh == Decimal("0.12")
+    assert [p.local_rate_chf_kwh for p in reloaded.run.prices] == [Decimal("0.12")]   # frozen price section
 
 
 def test_released_run_cannot_be_released_again_or_re_saved_over(db_path, runtime):
@@ -254,7 +254,7 @@ def test_rounding_uses_decimal_not_float_artifacts(db_path, runtime):
     create_participant(db_path, Participant("cons_a", "Consumer A"))
     create_meter(db_path, Meter(M1, "solar", "PV Meter", METER_ROLE_PRODUCER))
     create_meter(db_path, Meter(M2, "cons_a", "Meter A", METER_ROLE_CONSUMER))
-    create_tariff(db_path, Tariff(
+    publish_price(db_path, Tariff(
         local_rate_chf_kwh=Decimal("0.1"), grid_rate_chf_kwh=Decimal("0.28"),
         feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
     ))

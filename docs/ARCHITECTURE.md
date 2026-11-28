@@ -220,17 +220,23 @@ core/
     notice_mail.py            Vertragsmitteilung per E-Mail (Vertrag als PDF) oder als Brief; erst danach eingetragen
 
 database/                   SQLite, Quelle der Wahrheit für Stammdaten
-  sqlite.py                    Verbindung, Schema, additive Migrationen
+  schema.py                    Tabellen von Schema 19 (ADR-0012, ADR-0014), additive Spalten danach
+  sqlite.py                    Verbindung, Anlegen des Schemas, Start der Migration
+  migration19/                 Selbstprüfende Migration von Schema 18: Kopie, Wertvergleich, Bericht,
+                               Umschalten oder Wartungsmodus (web/maintenance.py)
+  setting_keys.py / setting_store.py
+                               Bekannte Einstellungen und wo sie liegen (Installation oder LEG)
+  meter_assignments.py         Messpunkt → Teilnehmer mit Zeitraum (Mieter-, Eigentümerwechsel)
   live_sources.py              Zuordnung der Live-Messquellen (ADR-0007)
   sdat_store.py                Offizielle SDAT-Zeitreihen und ihre Versionen (ADR-0008)
   sdat_analysis.py             Auswertung der E66-Daten, nur lesend: Summen je Messpunkt und Zeitraum,
                                Werte je Viertelstunde mit Lücken, Herkunft eines Werts (Seiten
                                «Summen & Auswertung» und «Messwerte», web/pages/energy_analysis.py)
-  community.py / participants.py / meters.py / tariffs.py / settings.py
+  community.py / participants.py / meters.py / settings.py
+  tariffs.py                   LEG-Preis eines Tages aus der Vertragsversion in Kraft (keine Tariftabelle mehr)
   contract_versions.py         Versionierte Vertragskonditionen (draft/publish/withdraw/end)
   contract_settings.py         Vorbelegung für einen neuen Vertragsentwurf
   memberships.py               Mitgliedschaften: Beitritt, Austritt, EBL-Meldung/-Bestätigung (ADR-0009)
-  membership_migration.py      Einmalige Umstellung auf Schema 18 (geprüft, mit Prüfhinweisen)
   participant_contract.py      Pro Vertragsversion: Erklärung, Unterschrift, Mitteilung, Zustimmung;
                                Korrekturen und Sammelaktionen mit denselben Regeln
   participant_checklist.py     Checkliste pro Teilnehmer, nur lesend (Abrechnung über billing_eligibility)
@@ -421,8 +427,8 @@ end-to-end verifiziert (siehe §11).
 * **Rohformat-Normalisierung** über `core/pipeline/raw/` — siehe §4.
 * **"Raise, don't guess"** bei unsicheren externen Formaten/Regeln — siehe
   §4, Beispiele: `external_data/ebl.py`, `core/pipeline/raw/sdat_ch.py`.
-* **Additive SQL-Migrationen** (`database/sqlite.py:_COLUMN_MIGRATIONS`) —
-  siehe §4.
+* **Additive SQL-Migrationen** (`database/schema.py:COLUMN_ADDITIONS`) —
+  siehe §4. Der Umbau auf Schema 19 war die bewusste Ausnahme (ADR-0014).
 * **Unveränderliche freigegebene Abrechnungsläufe** (`database/billing.py`)
   — siehe §4.
 * **Fehlerbehandlung / Degradation:**
@@ -474,6 +480,9 @@ Konsequenzen. Aktuell:
 * ADR-0009 — Mitgliedschaft getrennt von der Vertragsversion (Schema 18).
 * ADR-0010 — Rohdatensicherung der Swisseldex-Originale auf einem Netzwerkspeicher (vorgeschlagen).
 * ADR-0011 — E-Mail-Versand der Belege mit PDF aus der eingefrorenen Fassung (vorgeschlagen).
+* ADR-0012 — Architekturumbau: mehrere LEGs, eigenständiger Betrieb, Aufteilung der Daten.
+* ADR-0013 — Fehlende Viertelstunden und Freigabe mit Begründung.
+* ADR-0014 — Schema 19: Zuordnung mit Zeitraum, Preis nur aus dem Vertrag, selbstprüfende Migration.
 
 Angenommene ADRs sind dauerhafte Leitplanken für künftige Änderungen, nicht
 nur historische Notizen — siehe `docs/decisions/README.md`, "Verbindlichkeit".

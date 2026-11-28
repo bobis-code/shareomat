@@ -94,7 +94,7 @@ def test_backup_only_reads_the_source(installation):
 def test_backup_includes_uncommitted_wal_content_consistently(installation):
     with connect(installation["db"]) as conn:
         with conn:
-            conn.execute("UPDATE participants SET label = 'Haus Neu' WHERE participant_id = 'p1'")
+            conn.execute("UPDATE participants SET label = 'Haus Neu' WHERE participant_code = 'p1'")
     info = create_backup(installation["db"], installation["target"], now=NOW)
     restored = installation["tmp"] / "r"
     with zipfile.ZipFile(info.path) as archive:

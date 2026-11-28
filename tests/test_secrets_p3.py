@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import zipfile
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -25,7 +26,6 @@ from shareomat.config import (
 )
 from shareomat.database.audit import list_events
 from shareomat.database.backup import create_backup
-from shareomat.database.settings import set_setting
 from shareomat.database.sqlite import init_db
 from shareomat.secret_store import (
     ENTSOE_API_TOKEN,
@@ -152,51 +152,58 @@ def test_environment_or_secrets_file_win_over_the_store(tmp_path):
 
 
 def _db_with_token(tmp_path, value=TOKEN_DB):
+    """A schema-18 installation (0.6.34 and older) that still has the token as a `settings` row."""
+    import gzip
+    import shutil
+
     db = tmp_path / "shareomat.db"
-    init_db(db)
-    set_setting(db, "entsoe_api_token", value)
+    fixture = Path(__file__).parent / "fixtures" / "schema18_synthetic" / "shareomat-schema18.db.gz"
+    with gzip.open(fixture, "rb") as src, db.open("wb") as dst:
+        shutil.copyfileobj(src, dst)
+    conn = sqlite3.connect(db)
+    conn.execute("UPDATE settings SET setting_value = ? WHERE setting_key = 'entsoe_api_token'", (value,))
+    conn.commit()
+    conn.close()
     return db
 
 
-def _token_rows(db) -> int:
-    conn = sqlite3.connect(db)
-    try:
-        return conn.execute("SELECT COUNT(*) FROM settings WHERE setting_key = 'entsoe_api_token'").fetchone()[0]
-    finally:
-        conn.close()
-
-
 def test_token_moves_from_the_database_into_the_store(tmp_path):
+    """Since schema 19 the migration takes the token over into the store and never into the new file."""
     db = _db_with_token(tmp_path)
-    assert move_database_secrets(db) == [ENTSOE_API_TOKEN]
-    assert _token_rows(db) == 0 and SecretStore(store_path(db)).get(ENTSOE_API_TOKEN) == TOKEN_DB
-    [event] = list_events(db, entity="secrets")
-    assert event.action == "moved" and TOKEN_DB not in event.detail
-    assert move_database_secrets(db) == []                                  # once only
+    init_db(db)
+    assert SecretStore(store_path(db)).get(ENTSOE_API_TOKEN) == TOKEN_DB
+    assert TOKEN_DB.encode() not in db.read_bytes()
+    assert move_database_secrets(db) == []                                  # no settings table any more
 
 
-def test_a_token_already_in_the_store_wins_and_the_row_still_goes(tmp_path):
+def test_a_token_already_in_the_store_wins(tmp_path):
     db = _db_with_token(tmp_path)
     SecretStore(store_path(db)).set(ENTSOE_API_TOKEN, TOKEN_STORE)
-    move_database_secrets(db)
-    assert _token_rows(db) == 0 and SecretStore(store_path(db)).get(ENTSOE_API_TOKEN) == TOKEN_STORE
+    init_db(db)
+    assert SecretStore(store_path(db)).get(ENTSOE_API_TOKEN) == TOKEN_STORE
+    assert TOKEN_DB.encode() not in db.read_bytes()
 
 
-def test_the_row_stays_if_the_store_cannot_be_written(tmp_path, monkeypatch, caplog):
+def test_the_migration_stops_if_the_store_cannot_be_written(tmp_path, monkeypatch, caplog):
+    from shareomat.database.migration19.report import read_report
+    from shareomat.database.migration19.runner import MigrationFailed
+
     db = _db_with_token(tmp_path)
+    before = db.read_bytes()
 
     def broken(self, key, value):
         raise SecretStoreError("Datenträger voll")
 
     monkeypatch.setattr(SecretStore, "set", broken)
-    with caplog.at_level("ERROR"):
-        assert move_database_secrets(db) == []
-    assert _token_rows(db) == 1 and "stays in the database" in caplog.text and TOKEN_DB not in caplog.text
+    with caplog.at_level("ERROR"), pytest.raises(MigrationFailed) as info:
+        init_db(db)
+    assert "secret_store_failed" in [f["code"] for f in read_report(info.value.report_path)["findings"]]
+    assert db.read_bytes() == before and TOKEN_DB not in caplog.text
 
 
 def test_the_backup_holds_no_secret(tmp_path):
     db = _db_with_token(tmp_path)
-    move_database_secrets(db)
+    init_db(db)
     info = create_backup(db, tmp_path / "backups")
     with zipfile.ZipFile(info.path) as archive:
         assert "secrets.json" not in " ".join(archive.namelist())
@@ -261,9 +268,7 @@ def test_no_secret_reaches_the_log_during_a_start(tmp_path, monkeypatch, caplog,
                      web={"enabled": False})
     _secrets(tmp_path, {"mqtt": {"password": MQTT_SECRET}, "swisseldex": {"password": SWISSELDEX_SECRET},
                         "smtp": {"password": SMTP_SECRET}, "entsoe": {"api_token": TOKEN_FILE}})
-    db = tmp_path / "shareomat.db"
-    init_db(db)
-    set_setting(db, "entsoe_api_token", TOKEN_DB)
+    db = _db_with_token(tmp_path)               # schema 18 with the token: migrated during the start
     monkeypatch.setattr(app, "_RUNTIME_CONFIG_PATH", config)
     monkeypatch.setenv("SHAREOMAT_DB_PATH", str(db))
     monkeypatch.setenv("SHAREOMAT_WAN_PASSWORD", WAN_SECRET)
@@ -271,5 +276,5 @@ def test_no_secret_reaches_the_log_during_a_start(tmp_path, monkeypatch, caplog,
     with caplog.at_level("DEBUG"):
         app.main()
     output = caplog.text + capsys.readouterr().out
-    assert "Secrets moved out of the database" in output and "Loading runtime config" in output
+    assert "Migrated to schema 19" in output and "Loading runtime config" in output
     assert not [s for s in ALL_SECRETS if s in output]

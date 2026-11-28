@@ -100,11 +100,12 @@ nicht neu erfinden:
   bekommen ein eigenes Modul in `raw/`, nicht einen Sonderfall in der
   Abrechnungslogik.
 * **SQL-Schema-Änderungen sind additiv.** Neue Spalten über
-  `_COLUMN_MIGRATIONS` in `shareomat/database/sqlite.py`
+  `COLUMN_ADDITIONS` in `shareomat/database/schema.py`
   (`ALTER TABLE ... ADD COLUMN` mit festem Default), nie ein bestehendes
   Feld umbenennen oder seine Bedeutung stillschweigend ändern — eine
   bestehende Installation muss beim Update ohne manuellen Eingriff
-  weiterlaufen.
+  weiterlaufen. Bewusste Ausnahme war der Umbau auf Schema 19 (ADR-0012,
+  ADR-0014): eine selbstprüfende Migration in `shareomat/database/migration19/`.
 * **Ein freigegebener Abrechnungslauf (`BillingRun`, Status `released`) ist
   unveränderlich.** Es gibt keine Funktion, die `billing_records` nach dem
   Erzeugen aktualisiert — nur `draft → released` und `draft|released →

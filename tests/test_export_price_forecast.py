@@ -13,12 +13,14 @@ import shareomat.core.pipeline.export_price_forecast as export_price_forecast
 from shareomat.core.pipeline.export_price_forecast import fetch_and_persist_day_ahead_prices
 from shareomat.database.day_ahead_prices import list_day_ahead_prices
 from shareomat.database.sqlite import init_db
+from shareomat.sparkplug.coordinator_store import init_coordinator_db
 from shareomat.external_data.market_forecast import DayAheadPrice, ExchangeRate, MarketForecastError
 
 
 def test_no_token_skips_fetch_and_returns_zero(tmp_path, monkeypatch) -> None:
     db_path = tmp_path / "shareomat.db"
     init_db(db_path)
+    init_coordinator_db(db_path)
 
     called = []
     monkeypatch.setattr(export_price_forecast, "download_day_ahead_prices", lambda *a, **k: called.append(1) or [])
@@ -34,6 +36,7 @@ def test_native_hourly_resolution_is_preserved_not_aggregated(tmp_path, monkeypa
     two distinct slots, never averaged into a single daily value."""
     db_path = tmp_path / "shareomat.db"
     init_db(db_path)
+    init_coordinator_db(db_path)
 
     hourly_prices = [
         DayAheadPrice(start=datetime(2026, 8, 28, 12, 0), price_eur_mwh=Decimal("100.0")),
@@ -55,6 +58,7 @@ def test_native_hourly_resolution_is_preserved_not_aggregated(tmp_path, monkeypa
 def test_snb_failure_falls_back_to_neutral_rate(tmp_path, monkeypatch) -> None:
     db_path = tmp_path / "shareomat.db"
     init_db(db_path)
+    init_coordinator_db(db_path)
 
     monkeypatch.setattr(export_price_forecast, "download_day_ahead_prices", lambda *a, **k: [
         DayAheadPrice(start=datetime(2026, 8, 28, 12, 0), price_eur_mwh=Decimal("100.0")),
@@ -74,6 +78,7 @@ def test_snb_failure_falls_back_to_neutral_rate(tmp_path, monkeypatch) -> None:
 def test_entsoe_failure_returns_zero_without_crashing(tmp_path, monkeypatch) -> None:
     db_path = tmp_path / "shareomat.db"
     init_db(db_path)
+    init_coordinator_db(db_path)
 
     def _raise(*a, **k):
         raise MarketForecastError("ENTSO-E unreachable")
@@ -88,6 +93,7 @@ def test_entsoe_failure_returns_zero_without_crashing(tmp_path, monkeypatch) -> 
 def test_refetch_upserts_by_slot_not_accumulating_duplicates(tmp_path, monkeypatch) -> None:
     db_path = tmp_path / "shareomat.db"
     init_db(db_path)
+    init_coordinator_db(db_path)
 
     monkeypatch.setattr(export_price_forecast, "download_exchange_rates", lambda *a, **k: [])
 

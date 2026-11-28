@@ -41,7 +41,8 @@ def test_post_settings_saves_the_municipality_and_never_a_token(db_path):
     import sqlite3
     conn = sqlite3.connect(db_path)
     try:
-        assert conn.execute("SELECT COUNT(*) FROM settings WHERE setting_value LIKE '%my-token%'").fetchone()[0] == 0
+        for table in ("installation_settings", "community_settings"):
+            assert conn.execute(f"SELECT COUNT(*) FROM {table} WHERE setting_value LIKE '%my-token%'").fetchone()[0] == 0
     finally:
         conn.close()
 

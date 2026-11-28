@@ -106,7 +106,9 @@ add-on's own persistent `/data` (both survive add-on updates):
 └── state/            ← Swisseldex archive and receiver state
 
 /data/
-├── shareomat.db       ← Gemeinschaft/Teilnehmer/Messpunkte/Vertrag/Tarife/Automatik
+├── shareomat.db       ← Gemeinschaft/Teilnehmer/Messpunkte/Vertrag/Abrechnung/Belege/Einstellungen
+├── coordinator.db     ← forecasts and day-ahead prices for Emsomat (recomputable)
+├── migration/<time>/  ← check report of the schema-19 migration (no personal data)
 └── documents/beitritte/ ← uploaded signed join declarations
 
 /share/shareomat/backups/  ← backups from Einstellungen → Sicherung (visible over Samba)
@@ -142,6 +144,37 @@ Shareomat stopped. Existing data is moved to `vor-wiederherstellung-<time>/`, ne
 see `docs/local-setup.md` (German). Inside the add-on there is no command line yet: to restore
 the add-on itself, use a Home Assistant backup (it contains `/data`). Restoring from the web
 interface follows with the rebuild.
+
+### Update to schema 19 (0.6.36)
+
+The first start of 0.6.36 rebuilds the database (ADR-0012, ADR-0014). It checks itself:
+
+1. A verified copy of the current database is made next to it
+   (`shareomat.before-schema-19-from-18-<time>.db`).
+2. The old data is checked first. Prices are checked per day: a tariff whose price differs
+   from its contract version stops the migration.
+3. The new database is built from the copy in `migration/<time>/`, and every value is compared
+   with the old one by a second, independent derivation.
+4. A report (`report.json`, `report.html`) without personal data is written to the same folder.
+5. **Everything matches:** the new database replaces the old one, the copy from step 1 stays.
+   **Anything does not match:** nothing is switched, the data stays exactly as it was, the
+   copies are removed again, and Shareomat starts in **maintenance mode**. Every page then shows
+   the report, nothing else runs (no Swisseldex import, no Emsomat data, no billing). The way
+   back is to install 0.6.35 again or restore a backup.
+
+What changes for you:
+
+* The LEG price comes only from the published contract. There is no tariff form any more.
+  A tariff without contract is listed in the report and not taken over.
+* A metering point belongs to a participant **from a date** (Messpunkt → «Zuordnung zum
+  Teilnehmer»). A tenant or owner change is entered from a day on. Days in a released billing
+  can't be changed any more.
+* «Deaktivieren» is now «Archivieren». An archived participant or metering point is hidden.
+  Archiving needs the assignment ended first.
+* Every new billing run keeps its price sections, and its values per metering point and per day.
+
+Only schema 18 (0.6.13 to 0.6.35) is migrated. An older database is refused with a message:
+install 0.6.35 first and start it once.
 
 ### Automatic Swisseldex sync
 

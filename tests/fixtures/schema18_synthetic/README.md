@@ -74,3 +74,15 @@ Dazu kommen:
 * Die Einstellungen der entfernten CSV-Funktionen (`meter_data_source`, `cron_schedule` usw.)
   schreibt der Generator wie 0.6.31 direkt in die Tabelle. Seit 0.6.34 werden sie nicht mehr
   gelesen; eine echte Installation hat sie ebenfalls noch.
+
+**Schema 19 (P4, ADR-0014):**
+
+* Die eingefrorene Datenbank bleibt in Schema 18. Sie ist die Ausgangslage der Migration
+  (`tests/test_migration19.py`). Der Generator braucht den Code von Schema 18; sein Test wird
+  seither übersprungen.
+* `reference_0635.json.gz` wurde am 28.11.2026 **mit dem Code von 0.6.35** (`b600803`) auf dieser
+  Datenbank erzeugt, mit `make_reference_0635.py` (Aufruf: `python make_reference_0635.py <Checkout von b600803> <Repo> <Arbeitsordner>`). Es enthält:
+  * die Berechtigung je Tag vom 01.01.2026 bis 31.12.2027;
+  * die Abrechnungsvorschau jedes Monats 03–11/2026 und des Zeitraums 04–05/2026.
+
+  Der Code von Schema 19 muss nach der Migration dasselbe liefern.

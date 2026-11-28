@@ -125,8 +125,11 @@ def handle_post(ctx: RequestContext) -> str | None:
         participant = get_participant(ctx.db_path, participant_id)
         if participant is None:
             raise FormError(f"Teilnehmer '{participant_id}' wurde nicht gefunden.")
-        set_participant_active(ctx.db_path, participant_id, not participant.active)
-        state = "aktiviert" if not participant.active else "deaktiviert"
+        try:
+            set_participant_active(ctx.db_path, participant_id, not participant.active)
+        except ValueError as exc:
+            raise FormError(str(exc))
+        state = "aktiviert" if not participant.active else "archiviert"
         get_state().set_flash(f"Teilnehmer '{participant_id}' {state}.", ok=True)
         return None
 

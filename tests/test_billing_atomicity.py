@@ -27,7 +27,7 @@ from shareomat.database.community import save_community
 from shareomat.database.meters import create_meter
 from shareomat.database.participants import create_participant
 from shareomat.database.sqlite import connect, init_db
-from shareomat.database.tariffs import create_tariff
+from tests.contract_price import publish_price
 from shareomat.models.community import Community
 from shareomat.models.invoicing import PaymentProfile
 from shareomat.models.meter import Meter
@@ -63,7 +63,7 @@ def case(tmp_path):
         create_participant(db, Participant(pid, pid, address_line="Beispielweg 0",
                                           postal_code="0000", city="Testort"))
         create_meter(db, Meter(meter_id, pid, pid, role))
-    create_tariff(db, Tariff(local_rate_chf_kwh=Decimal("0.10"), grid_rate_chf_kwh=Decimal("0"),
+    publish_price(db, Tariff(local_rate_chf_kwh=Decimal("0.10"), grid_rate_chf_kwh=Decimal("0"),
                              feed_in_rate_chf_kwh=Decimal("0.10"), valid_from=date(2020, 1, 1)))
     paths = {}
     for name in ("inbox", "archive", "reports", "state"):
@@ -183,10 +183,12 @@ def test_basis_change_after_recomputation_refuses_release_and_can_retry(case, mo
             if change in ("tariff", "membership"):
                 with connect(db) as conn:
                     with conn:
-                        if change == "tariff":
-                            conn.execute("UPDATE tariffs SET local_rate_chf_kwh = '0.20'")
+                        if change == "tariff":    # the contract price (schema 19), keeping price = credit + fee
+                            conn.execute("UPDATE contract_versions SET local_rate_chf_kwh = '0.20', "
+                                         "admin_fee_chf_kwh = '0.10'")
                         else:
-                            conn.execute("UPDATE participants SET active = 0 WHERE participant_id = 'test-load'")
+                            conn.execute("UPDATE meter_assignments SET valid_until = '2000-01-01' WHERE participant_id = "
+                                         "(SELECT id FROM participants WHERE participant_code = 'test-load')")
             elif change == "file":
                 # The grid operator corrects the month: a later delivery with other values.
                 deliver(db, directory, case_rows(load_kwh="2"), name="korrektur")
@@ -506,9 +508,9 @@ def test_changed_then_restored_database_basis_still_requires_new_validation(case
             assert computed.wait(15)
             with connect(db) as conn:
                 with conn:
-                    conn.execute("UPDATE tariffs SET local_rate_chf_kwh = '0.20'")
+                    conn.execute("UPDATE contract_versions SET local_rate_chf_kwh = '0.20'")
                 with conn:
-                    conn.execute("UPDATE tariffs SET local_rate_chf_kwh = '0.10'")
+                    conn.execute("UPDATE contract_versions SET local_rate_chf_kwh = '0.10'")
         finally:
             resume.set()
         with pytest.raises(billing.BillingWorkflowError, match="Datenbank.*geändert"):
@@ -520,7 +522,7 @@ def test_missing_configuration_is_controlled_and_does_not_release(case):
     db, runtime, run_id, _ = case
     with connect(db) as conn:
         with conn:
-            conn.execute("UPDATE participants SET active = 0")
+            conn.execute("UPDATE participants SET archived_at = '2026-01-01T00:00:00+00:00'")
     with pytest.raises(billing.BillingWorkflowError, match="nicht mehr vollständig"):
         billing.release_billing_run(db, run_id, runtime=runtime)
     assert billing.get_billing_run(db, run_id).run.status == "draft"

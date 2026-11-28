@@ -66,7 +66,9 @@ from shareomat.database.config_builder import IncompleteConfigError, build_leg_c
 from shareomat.database.consumption_forecasts import latest_computed_at, list_consumption_forecasts, save_consumption_forecast
 from shareomat.database.day_ahead_prices import latest_fetched_at, list_day_ahead_prices
 from shareomat.database.meter_readings import list_meter_readings
-from shareomat.database.sqlite import init_db, resolve_db_path
+from shareomat.database.migration19.report import read_report
+from shareomat.database.migration19.runner import MigrationFailed
+from shareomat.database.sqlite import SchemaTooNewError, SchemaTooOldError, init_db, resolve_db_path
 from shareomat.database.yaml_import import import_legacy_yaml_if_empty
 from shareomat.ha.mqtt_runtime import setup_mqtt, shutdown_mqtt
 from shareomat.secret_store import ENTSOE_API_TOKEN, entsoe_api_token, move_database_secrets, register_fixed_secrets
@@ -708,6 +710,43 @@ def _serve_degraded(message: str, *, port: int = 8099, shutdown: _ShutdownSequen
     _wait_for_shutdown()
 
 
+def _serve_maintenance(runtime: RuntimeConfig, info, shutdown: _ShutdownSequence) -> None:
+    """Maintenance mode (concept 15.4 step 7): only the web UI with the report; nothing else starts.
+
+    The database is not touched: no Swisseldex import, no Emsomat clock, no MQTT, no billing.
+    """
+    logger.error("Maintenance mode: %s", info.title)
+    if not runtime.web.enabled:
+        logger.error("The web UI is off; see the report: %s", info.report_location or "-")
+        return
+    get_web_state().enter_maintenance(info)
+    web_server = WebServer(port=runtime.web.port)
+    web_server.start()
+    shutdown.add("web server", lambda: web_server.stop(timeout=_drain_seconds_left()))
+    get_web_state().update(status="error")
+    _wait_for_shutdown()
+
+
+def _open_database(db_path: Path):
+    """init_db; on a failed migration or a foreign schema the maintenance info, else None."""
+    from shareomat.web.maintenance import MaintenanceInfo, maintenance_info_from_report
+
+    try:
+        init_db(db_path)
+    except MigrationFailed as exc:
+        return maintenance_info_from_report(read_report(exc.report_path), str(exc.report_path))
+    except (SchemaTooOldError, SchemaTooNewError) as exc:
+        logger.error("%s", exc)
+        return MaintenanceInfo(
+            title="Wartungsmodus: Datenbank passt nicht zu dieser Version",
+            message=("Diese Datenbank stammt von einer zu alten Shareomat-Version (zuerst 0.6.35 installieren und "
+                     "einmal starten) oder von einer neueren Version (diese wieder installieren). Die Daten sind "
+                     "unverändert." if isinstance(exc, SchemaTooOldError) else
+                     "Diese Datenbank stammt von einer neueren Shareomat-Version; diese wieder installieren. "
+                     "Die Daten sind unverändert."))
+    return None
+
+
 def _start_and_serve(shutdown: _ShutdownSequence) -> None:
     """Start the components one by one. Each is registered for the shutdown as soon as it runs."""
     if not _RUNTIME_CONFIG_PATH.exists():
@@ -726,7 +765,10 @@ def _start_and_serve(shutdown: _ShutdownSequence) -> None:
                                                runtime.secret_sources.get(ENTSOE_API_TOKEN, ""))})
 
     db_path = resolve_db_path()
-    init_db(db_path)
+    maintenance = _open_database(db_path)
+    if maintenance is not None:
+        _serve_maintenance(runtime, maintenance, shutdown)
+        return
     try:
         moved = move_database_secrets(db_path)
         if moved:

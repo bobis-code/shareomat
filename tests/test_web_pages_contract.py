@@ -16,7 +16,7 @@ from shareomat.database.meters import create_meter
 from shareomat.database.participants import create_participant
 from shareomat.database.sqlite import init_db
 from shareomat.database.supplier_tariffs import create_supplier_tariff, delete_supplier_tariff
-from shareomat.database.tariffs import create_tariff
+from tests.contract_price import publish_price
 from shareomat.models.community import Community
 from shareomat.models.external_data import SupplierTariff
 from shareomat.models.meter import Meter
@@ -218,10 +218,6 @@ def test_draft_delete_removes_it(db_path) -> None:
 
 def test_publish_makes_version_current(db_path, monkeypatch) -> None:
     save_community(db_path, Community(community_id="ZEV-001", name="Test LEG"))
-    create_tariff(db_path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
-    ))
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2025, 1, 1)))
     contract.handle_post(_post(["draft", "create"], dict(_PRICE_FORM, valid_from="2026-01-01")))
     draft = list_contract_versions(db_path)[0]
@@ -235,10 +231,6 @@ def test_publish_makes_version_current(db_path, monkeypatch) -> None:
 
 def test_publish_too_early_raises_form_error(db_path) -> None:
     save_community(db_path, Community(community_id="ZEV-001", name="Test LEG"))
-    create_tariff(db_path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
-    ))
     contract.handle_post(_post(["draft", "create"], dict(_PRICE_FORM, valid_from="2026-01-01")))
     draft = list_contract_versions(db_path)[0]
 
@@ -248,10 +240,6 @@ def test_publish_too_early_raises_form_error(db_path) -> None:
 
 def test_withdraw_reverts_scheduled_version_to_draft(db_path, monkeypatch) -> None:
     save_community(db_path, Community(community_id="ZEV-001", name="Test LEG"))
-    create_tariff(db_path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
-    ))
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2026, 1, 1)))
     contract.handle_post(_post(["draft", "create"], dict(_PRICE_FORM, valid_from="2027-01-01")))
     draft = list_contract_versions(db_path)[0]
@@ -264,10 +252,6 @@ def test_withdraw_reverts_scheduled_version_to_draft(db_path, monkeypatch) -> No
 
 def test_end_requires_matching_community_name(db_path, monkeypatch) -> None:
     save_community(db_path, Community(community_id="ZEV-001", name="Test LEG"))
-    create_tariff(db_path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
-    ))
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2020, 1, 1)))
     contract.handle_post(_post(["draft", "create"], dict(_PRICE_FORM, valid_from="2020-06-01")))
     draft = list_contract_versions(db_path)[0]
@@ -320,10 +304,6 @@ def test_unknown_post_action_raises(db_path) -> None:
 
 def _publish_v1(db_path, monkeypatch, *, valid_from: str = "2020-06-01") -> None:
     save_community(db_path, Community(community_id="ZEV-001", name="Test LEG"))
-    create_tariff(db_path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
-    ))
     monkeypatch.setattr(contract_versions_module, "date", _fixed_today(date(2020, 1, 1)))
     contract.handle_post(_post(["draft", "create"], dict(_PRICE_FORM, valid_from=valid_from)))
     draft = list_contract_versions(db_path)[0]

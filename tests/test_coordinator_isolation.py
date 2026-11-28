@@ -240,13 +240,15 @@ def test_store_is_reused_after_a_restart(tmp_path, monkeypatch):
     assert len(list_consumption_forecasts(store, scope="leg", start=SOON - timedelta(minutes=1))) >= 4
 
 
-def test_old_rows_stay_and_the_forecast_is_rebuilt_automatically(tmp_path):
+def test_the_forecast_lives_only_in_the_coordinator_store_and_is_built_automatically(tmp_path):
+    """Since schema 19 shareomat.db has no forecast tables (the migration left the old rows behind)."""
     db = tmp_path / "shareomat.db"
     init_db(db)
-    save_consumption_forecast(db, _forecast(8))
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE name IN "
+                            "('consumption_forecasts', 'day_ahead_prices')").fetchone()[0] == 0
     host, client = _host()
     app._run_coordinator_tasks(host, _leg_config(), db)
-    assert len(list_consumption_forecasts(db, scope="leg")) == 8
     assert latest_computed_at(coordinator_db_path(db), scope="leg") is not None and client.ncmd()
 
 

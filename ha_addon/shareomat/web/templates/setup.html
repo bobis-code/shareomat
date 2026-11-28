@@ -80,29 +80,14 @@
 </div>
 
 <div class="card">
-  <h2>4. Tarif</h2>
+  <h2>4. LEG-Preis (Vertrag)</h2>
   {% if status.has_tariff %}
-    <p class="ts">&#10003; Tarif eingerichtet.</p>
+    <p class="ts">&#10003; Ein veröffentlichter Vertrag mit LEG-Preis ist in Kraft.</p>
   {% elif not status.has_meters %}
     <p class="ts">Zuerst Schritt 3 abschliessen.</p>
   {% else %}
-    <form class="form-card" method="post" action="{{ url_for('setup') }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <input type="hidden" name="step" value="tariff">
-      <div class="field">
-        <label for="local_rate_chf_kwh">Lokaltarif (CHF/kWh)</label>
-        <input type="text" id="local_rate_chf_kwh" name="local_rate_chf_kwh" required placeholder="0.12">
-      </div>
-      <div class="field">
-        <label for="grid_rate_chf_kwh">Netztarif (CHF/kWh)</label>
-        <input type="text" id="grid_rate_chf_kwh" name="grid_rate_chf_kwh" required placeholder="0.28">
-      </div>
-      <div class="field">
-        <label for="feed_in_rate_chf_kwh">Einspeisetarif (CHF/kWh)</label>
-        <input type="text" id="feed_in_rate_chf_kwh" name="feed_in_rate_chf_kwh" required placeholder="0.08">
-      </div>
-      <div class="actions-row"><button type="submit">Abschliessen</button></div>
-    </form>
+    <p class="ts">Der LEG-Preis steht nur im Vertrag. Unter <a href="{{ url_for('contract') }}">Vertrag</a> eine
+      Version mit Bezugspreis und Verwaltungsgebühr erfassen und veröffentlichen.</p>
   {% endif %}
 </div>
 

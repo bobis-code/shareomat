@@ -8,7 +8,7 @@ Purpose:
     pipeline). A rolling, upserted series - not an immutable historical
     fact - so re-fetching overwrites the previous value for the same slot
     rather than accumulating rows. Deliberately separate from
-    shareomat.database.price_forecasts (a single averaged value per date
+    the former monthly price forecast (a single averaged value per date
     range, dashboard-only) - Sparkplug LEG/ExportPrice must never see an
     artificially daily-aggregated curve.
 

@@ -46,7 +46,7 @@ def db(tmp_path, monkeypatch):
                              connection_power="3 x 25 A"))
     monkeypatch.setattr(contract_versions_module, "date", _fixed(date(2026, 9, 1)))
     version = publish_version(path, save_draft_version(path, _draft(date(2026, 11, 1))).id)
-    assign_contract(path, "p1", version.id, version.tariff_id, joined_at=date(2026, 12, 1))
+    assign_contract(path, "p1", version.id, joined_at=date(2026, 12, 1))
     return path
 
 

@@ -23,7 +23,8 @@ from shareomat.database.contract_versions import publish_version, save_draft_ver
 from shareomat.database.meters import create_meter
 from shareomat.database.participants import create_participant
 from shareomat.database.sqlite import init_db
-from shareomat.database.tariffs import create_tariff, get_tariff_for_date
+from shareomat.database.tariffs import get_tariff_for_date
+from tests.contract_price import publish_price
 from shareomat.leg_const import METER_ROLE_CONSUMER, METER_ROLE_PRODUCER
 from shareomat.models.community import Community
 from shareomat.models.contract import ContractVersion
@@ -45,12 +46,6 @@ def db_path(tmp_path):
     create_participant(path, Participant("cons_a", "Consumer A"))
     create_meter(path, Meter(M1, "solar", "PV Meter", METER_ROLE_PRODUCER))
     create_meter(path, Meter(M2, "cons_a", "Meter A", METER_ROLE_CONSUMER))
-    # The "existing tariff" publish_version() needs for grid_rate_chf_kwh inheritance —
-    # simulates the one-time emergency/first-setup tariff from the Tarife page.
-    create_tariff(path, Tariff(
-        local_rate_chf_kwh=Decimal("0.05"), grid_rate_chf_kwh=Decimal("0.28"),
-        feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
-    ))
     return path
 
 
@@ -93,7 +88,7 @@ def test_billing_uses_the_contract_rate_that_was_in_force_on_that_date(db_path, 
     # Contract mode: only signed members are billed. Both join v1 and are carried to v2 at publish.
     from shareomat.database.participant_contract import assign_contract, mark_accepted
     for pid in ("solar", "cons_a"):
-        a = assign_contract(db_path, pid, v1.id, v1.tariff_id, joined_at=date(2026, 1, 1))
+        a = assign_contract(db_path, pid, v1.id, joined_at=date(2026, 1, 1))
         mark_accepted(db_path, a.id, date(2025, 12, 1), method="paper", signed_by=pid, paper_location="Ordner")
 
     # v2: veröffentlicht 01.09.2026, gültig ab 01.01.2027, LEG-Bezug 10 Rp.
@@ -136,9 +131,9 @@ def test_only_effective_members_are_billed_per_day(db_path, runtime, monkeypatch
         valid_from=date(2026, 10, 1))).id)
     monkeypatch.setattr(contract_versions_module, "date", date)
     from shareomat.database.participant_contract import assign_contract, mark_accepted
-    solar = assign_contract(db_path, "solar", v1.id, v1.tariff_id, joined_at=date(2026, 10, 1))
+    solar = assign_contract(db_path, "solar", v1.id, joined_at=date(2026, 10, 1))
     mark_accepted(db_path, solar.id, date(2026, 9, 20), method="paper", signed_by="solar", paper_location="Ordner")
-    cons = assign_contract(db_path, "cons_a", v1.id, v1.tariff_id, joined_at=date(2026, 10, 15))
+    cons = assign_contract(db_path, "cons_a", v1.id, joined_at=date(2026, 10, 15))
     mark_accepted(db_path, cons.id, date(2026, 9, 20), method="paper", signed_by="cons_a", paper_location="Ordner")
 
     joined = datetime(2026, 10, 14, 22, 0, tzinfo=timezone.utc)   # 15.10.2026 00:00 local

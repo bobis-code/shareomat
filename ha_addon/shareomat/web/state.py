@@ -44,6 +44,7 @@ class WebState:
         self._emsomat_online_getter: Callable[[], bool] | None = None
         self._live_service = None
         self._swisseldex = None
+        self._maintenance = None     # shareomat.web.maintenance.MaintenanceInfo while in maintenance mode
 
         self._flash_msg: str = ""
         self._flash_ok: bool = True
@@ -100,6 +101,16 @@ class WebState:
         """Clear persistent dashboard warnings."""
         with self._lock:
             self._data["warnings"] = []
+
+    def enter_maintenance(self, info) -> None:
+        """Maintenance mode: every page answers with `info` (database not usable, see main.py)."""
+        with self._lock:
+            self._maintenance = info
+
+    @property
+    def maintenance(self):
+        with self._lock:
+            return self._maintenance
 
     def register_db(self, db_path: Path) -> None:
         """Register the SQLite database path used by every admin page."""

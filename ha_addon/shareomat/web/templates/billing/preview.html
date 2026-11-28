@@ -59,10 +59,18 @@
 </div>
 
 <div class="card">
-  <h2>3. Tarif</h2>
-  <p class="ts">{{ preview.tariff_name }}: {{ preview.local_rate_chf_kwh }} CHF/kWh lokal &middot;
-    {{ preview.grid_rate_chf_kwh }} CHF/kWh Netz (Kontrollwert) &middot;
-    {{ preview.feed_in_rate_chf_kwh }} CHF/kWh Einspeisung</p>
+  <h2>3. LEG-Preis (aus dem Vertrag)</h2>
+  {% if preview.prices %}
+  <ul class="ts">
+    {% for p in preview.prices %}
+    <li>{{ p.label }}, {{ p.valid_from.strftime("%d.%m.%Y") }}–{{ p.valid_until.strftime("%d.%m.%Y") }}:
+      {{ p.local_rate_chf_kwh }} CHF/kWh Bezug &middot; {{ p.feed_in_rate_chf_kwh }} CHF/kWh Vergütung &middot;
+      {{ p.admin_fee_chf_kwh }} CHF/kWh Verwaltung</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="ts">Kein Vertrag mit LEG-Preis in diesem Zeitraum in Kraft.</p>
+  {% endif %}
 </div>
 
 <div class="card">

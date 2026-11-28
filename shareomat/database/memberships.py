@@ -26,6 +26,7 @@ from datetime import datetime
 from pathlib import Path
 
 from shareomat.database.audit import record_event
+from shareomat.database.community import current_community_row_id
 from shareomat.database.sqlite import connect, now_iso, str_to_date
 from shareomat.models.membership import Membership
 
@@ -57,8 +58,14 @@ def _row_to_membership(row: sqlite3.Row) -> Membership:
     )
 
 
+def _leg(conn) -> int:
+    """Internal id of the current LEG; -1 (matches nothing) on a fresh install."""
+    leg = current_community_row_id(conn)
+    return leg if leg is not None else -1
+
+
 _SELECT = """
-    SELECT m.*, p.participant_id AS participant_business_id
+    SELECT m.*, p.participant_code AS participant_business_id
     FROM memberships m JOIN participants p ON p.id = m.participant_id
 """
 
@@ -67,23 +74,24 @@ _SELECT = """
 
 def list_memberships(db_path: Path, participant_id: str | None = None) -> list[Membership]:
     """All memberships (of one participant), oldest join first."""
-    query = _SELECT + (" WHERE p.participant_id = ?" if participant_id is not None else "")
-    params = (participant_id,) if participant_id is not None else ()
+    query = _SELECT + " WHERE m.community_id = ?" + (" AND p.participant_code = ?" if participant_id is not None else "")
     with connect(db_path) as conn:
-        rows = conn.execute(query + " ORDER BY p.participant_id, m.joined_at, m.id", params).fetchall()
+        params = (_leg(conn), participant_id) if participant_id is not None else (_leg(conn),)
+        rows = conn.execute(query + " ORDER BY p.participant_code, m.joined_at, m.id", params).fetchall()
     return [_row_to_membership(r) for r in rows]
 
 
 def get_membership(db_path: Path, membership_id: int) -> Membership | None:
     with connect(db_path) as conn:
-        row = conn.execute(_SELECT + " WHERE m.id = ?", (membership_id,)).fetchone()
+        row = conn.execute(_SELECT + " WHERE m.id = ? AND m.community_id = ?", (membership_id, _leg(conn))).fetchone()
     return _row_to_membership(row) if row else None
 
 
 def memberships_needing_review(db_path: Path) -> list[Membership]:
     """Memberships the schema-18 migration flagged and the operator has not confirmed yet."""
     with connect(db_path) as conn:
-        rows = conn.execute(_SELECT + " WHERE m.review_note != '' ORDER BY p.participant_id, m.id").fetchall()
+        rows = conn.execute(_SELECT + " WHERE m.community_id = ? AND m.review_note != '' ORDER BY p.participant_code, m.id",
+                            (_leg(conn),)).fetchall()
     return [_row_to_membership(r) for r in rows]
 
 
@@ -95,7 +103,7 @@ def confirm_review(db_path: Path, membership_id: int) -> Membership:
     """
     with connect(db_path) as conn:
         with conn:
-            row = conn.execute(_SELECT + " WHERE m.id = ?", (membership_id,)).fetchone()
+            row = conn.execute(_SELECT + " WHERE m.id = ? AND m.community_id = ?", (membership_id, _leg(conn))).fetchone()
             if row is None:
                 raise MembershipError(f"Mitgliedschaft {membership_id} wurde nicht gefunden.")
             if not row["review_note"]:

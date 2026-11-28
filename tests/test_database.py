@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -32,7 +32,8 @@ from shareomat.database.participants import (
 )
 from shareomat.database.settings import get_operation_settings, save_operation_settings
 from shareomat.database.sqlite import connect, init_db
-from shareomat.database.tariffs import create_tariff, get_tariff_for_date, list_tariffs
+from shareomat.database.tariffs import get_tariff_for_date
+from tests.contract_price import publish_price
 from shareomat.database.yaml_import import import_legacy_yaml_if_empty
 from shareomat.models.community import Community
 from shareomat.models.meter import Meter
@@ -66,7 +67,9 @@ def test_init_db_creates_expected_tables(db_path):
                 "SELECT name FROM sqlite_master WHERE type='table'"
             ).fetchall()
         }
-    assert {"communities", "participants", "meters", "tariffs", "settings", "schema_migrations"} <= tables
+    assert {"communities", "participants", "meters", "meter_assignments", "contract_versions",
+            "installation_settings", "community_settings", "schema_migrations"} <= tables
+    assert not tables & {"tariffs", "settings"}          # gone with schema 19 (ADR-0012, ADR-0014)
 
 
 def test_init_db_is_idempotent(db_path):
@@ -81,8 +84,8 @@ def test_foreign_keys_are_enforced(db_path):
         with pytest.raises(sqlite3.IntegrityError):
             with conn:
                 conn.execute(
-                    "INSERT INTO participants (community_id, participant_id, label, "
-                    "participant_type, active, created_at, updated_at) VALUES (999, 'x', 'x', 'consumer', 1, '', '')"
+                    "INSERT INTO participants (community_id, participant_code, label, "
+                    "participant_type, created_at, updated_at) VALUES (999, 'x', 'x', 'consumer', '', '')"
                 )
 
 
@@ -137,17 +140,15 @@ def test_storage_meter_role_persists(db_path):
 
 
 def test_participant_update_keeps_legacy_columns(db_path):
-    """Old databases still carry participant_type/valid_from/valid_until — updating must not touch them."""
+    """participant_type is a legacy column (the role lives on the meter) — updating must not touch it."""
     create_participant(db_path, Participant("p1", "Haus 1"))
     with connect(db_path) as conn:
         with conn:
-            conn.execute(
-                "UPDATE participants SET participant_type='consumer', valid_from='2026-01-01' WHERE participant_id='p1'"
-            )
+            conn.execute("UPDATE participants SET participant_type='consumer' WHERE participant_code='p1'")
     update_participant(db_path, "p1", Participant("p1", "Haus 1 neu", email="a@b.ch"))
     with connect(db_path) as conn:
-        row = conn.execute("SELECT * FROM participants WHERE participant_id='p1'").fetchone()
-    assert (row["label"], row["participant_type"], row["valid_from"]) == ("Haus 1 neu", "consumer", "2026-01-01")
+        row = conn.execute("SELECT * FROM participants WHERE participant_code='p1'").fetchone()
+    assert (row["label"], row["participant_type"]) == ("Haus 1 neu", "consumer")
     assert get_participant(db_path, "p1").email == "a@b.ch"
 
 
@@ -182,21 +183,29 @@ def test_meter_reassignment_via_update(db_path):
 
 
 def test_meter_toggle_active(db_path):
+    """Archiving needs the assignment ended first: the assignment decides who is billed (ADR-0014)."""
+    from shareomat.database.meters import end_meter_assignment
+
     create_participant(db_path, Participant("p1", "Haus 1"))
     create_meter(db_path, Meter("m1", "p1", "Zähler", "consumer", active=True))
+    with pytest.raises(ValueError, match="Zuordnung"):
+        set_meter_active(db_path, "m1", False)
+    end_meter_assignment(db_path, "m1", date.today() - timedelta(days=1))
     set_meter_active(db_path, "m1", False)
     assert get_meter(db_path, "m1").active is False
+    set_meter_active(db_path, "m1", True)
+    assert get_meter(db_path, "m1").active is True
 
 
-# ── Tariffs (Decimal precision + date resolution) ──────────────────────────
+# ── LEG price of a day: from the contract version (Decimal precision + date resolution) ──
 
 
 def test_tariff_rates_survive_roundtrip_as_decimal(db_path):
-    create_tariff(db_path, Tariff(
+    publish_price(db_path, Tariff(
         local_rate_chf_kwh=Decimal("0.1"), grid_rate_chf_kwh=Decimal("0.28"),
         feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2024, 1, 1),
     ))
-    tariff = list_tariffs(db_path)[0]
+    tariff = get_tariff_for_date(db_path, date(2024, 6, 1))
     assert tariff.local_rate_chf_kwh == Decimal("0.1")
     assert isinstance(tariff.local_rate_chf_kwh, Decimal)
     # 0.1 has no exact float representation — this would fail if stored as REAL/float.
@@ -204,82 +213,47 @@ def test_tariff_rates_survive_roundtrip_as_decimal(db_path):
 
 
 def test_get_tariff_for_date_picks_the_valid_version(db_path):
-    create_tariff(db_path, Tariff(
+    publish_price(db_path, Tariff(
         local_rate_chf_kwh=Decimal("0.10"), grid_rate_chf_kwh=Decimal("0.20"),
         feed_in_rate_chf_kwh=Decimal("0.05"), name="2024",
         valid_from=date(2024, 1, 1), valid_until=date(2024, 12, 31),
     ))
-    create_tariff(db_path, Tariff(
+    publish_price(db_path, Tariff(
         local_rate_chf_kwh=Decimal("0.15"), grid_rate_chf_kwh=Decimal("0.30"),
         feed_in_rate_chf_kwh=Decimal("0.07"), name="2025",
         valid_from=date(2025, 1, 1), valid_until=None,
     ))
 
-    assert get_tariff_for_date(db_path, date(2024, 6, 1)).name == "2024"
-    assert get_tariff_for_date(db_path, date(2025, 6, 1)).name == "2025"
+    assert get_tariff_for_date(db_path, date(2024, 6, 1)).name == "Vertrag v1"
+    assert get_tariff_for_date(db_path, date(2025, 6, 1)).name == "Vertrag v2"
     assert get_tariff_for_date(db_path, date(2023, 1, 1)) is None
 
 
 def test_tariff_defaults_when_new_fields_unset(db_path):
     """A tariff created without the new HT/NT/admin-fee fields must fall back to flat-mode defaults."""
-    create_tariff(db_path, Tariff(
+    publish_price(db_path, Tariff(
         local_rate_chf_kwh=Decimal("0.12"), grid_rate_chf_kwh=Decimal("0.28"),
         feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2024, 1, 1),
     ))
-    tariff = list_tariffs(db_path)[0]
+    tariff = get_tariff_for_date(db_path, date(2024, 6, 1))
     assert tariff.rate_mode == "flat"
-    assert tariff.admin_fee_chf_kwh == Decimal("0")
+    assert tariff.admin_fee_chf_kwh == Decimal("0.04")      # the test price: local - feed-in (contract rule)
     assert tariff.local_rate_nt_chf_kwh is None
     assert tariff.feed_in_rate_nt_chf_kwh is None
 
 
 def test_tariff_ht_nt_fields_roundtrip(db_path):
-    create_tariff(db_path, Tariff(
+    publish_price(db_path, Tariff(
         local_rate_chf_kwh=Decimal("0.20"), grid_rate_chf_kwh=Decimal("0.28"),
         feed_in_rate_chf_kwh=Decimal("0.15"), admin_fee_chf_kwh=Decimal("0.005"),
         rate_mode="ht_nt", local_rate_nt_chf_kwh=Decimal("0.10"),
         feed_in_rate_nt_chf_kwh=Decimal("0.05"), valid_from=date(2024, 1, 1),
     ))
-    tariff = list_tariffs(db_path)[0]
+    tariff = get_tariff_for_date(db_path, date(2024, 6, 1))
     assert tariff.rate_mode == "ht_nt"
     assert tariff.admin_fee_chf_kwh == Decimal("0.005")
     assert tariff.local_rate_nt_chf_kwh == Decimal("0.10")
     assert tariff.feed_in_rate_nt_chf_kwh == Decimal("0.05")
-
-
-def test_tariff_migration_adds_columns_to_a_pre_existing_database(tmp_path):
-    """Simulates an install created before this migration: the tariffs table exists
-    without the new columns, and init_db() must add them via ALTER TABLE without
-    touching existing data."""
-    import sqlite3
-
-    from shareomat.database.sqlite import init_db
-
-    old_db = tmp_path / "old.db"
-    conn = sqlite3.connect(old_db)
-    conn.execute("""
-        CREATE TABLE tariffs (
-            id INTEGER PRIMARY KEY, community_id INTEGER NOT NULL,
-            name TEXT NOT NULL DEFAULT 'Standard', local_rate_chf_kwh TEXT NOT NULL,
-            grid_rate_chf_kwh TEXT NOT NULL, feed_in_rate_chf_kwh TEXT NOT NULL,
-            valid_from TEXT NOT NULL, valid_until TEXT, active INTEGER NOT NULL DEFAULT 1,
-            created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-        )
-    """)
-    conn.execute(
-        "INSERT INTO tariffs (id, community_id, name, local_rate_chf_kwh, grid_rate_chf_kwh, "
-        "feed_in_rate_chf_kwh, valid_from, active, created_at, updated_at) "
-        "VALUES (1, 1, 'Standard', '0.12', '0.28', '0.08', '2020-01-01', 1, 'x', 'x')"
-    )
-    conn.commit()
-    conn.close()
-
-    init_db(old_db)
-
-    tariff = list_tariffs(old_db)[0]
-    assert tariff.local_rate_chf_kwh == Decimal("0.12")  # existing data preserved
-    assert tariff.rate_mode == "flat"                     # new column, correct default
-    assert tariff.admin_fee_chf_kwh == Decimal("0")
 
 
 # ── Settings ────────────────────────────────────────────────────────────────
@@ -301,12 +275,14 @@ def test_operation_settings_roundtrip(db_path):
     assert (settings.raw_backup_mode, settings.raw_backup_mount, settings.raw_backup_subdir) == ("required", "omv", "roh")
 
 
-def test_settings_of_the_removed_csv_path_are_ignored(db_path):
-    """0.6.33 and older stored the CSV-run settings; since 0.6.34 they stay in the table and are not read."""
+def test_settings_of_the_removed_csv_path_and_secrets_can_not_be_written(db_path):
+    """Since schema 19 a setting key is checked on write (shareomat.database.setting_keys): the CSV-path keys
+    removed in 0.6.34, secrets and unknown keys are refused; the migration did not take them over."""
     from shareomat.database.settings import set_setting
-    for key, value in (("meter_data_source", "email_csv"), ("cron_schedule", "0 6 * * *"), ("auto_scan_enabled", "1"),
-                       ("unknown_meter_policy", "skip"), ("archive_processed", "0"), ("scan_interval_seconds", "30")):
-        set_setting(db_path, key, value)
+    for key in ("meter_data_source", "cron_schedule", "auto_scan_enabled", "unknown_meter_policy",
+                "archive_processed", "scan_interval_seconds", "entsoe_api_token", "irgendwas"):
+        with pytest.raises(ValueError):
+            set_setting(db_path, key, "1")
     assert get_operation_settings(db_path) == OperationSettings()
 
 
@@ -353,7 +329,7 @@ def test_complete_database_builds_valid_leg_config(db_path, runtime):
     create_participant(db_path, Participant("p2", "Flat"))
     create_meter(db_path, Meter("m1", "p1", "PV", "producer"))
     create_meter(db_path, Meter("m2", "p2", "Flat meter", "consumer"))
-    create_tariff(db_path, Tariff(
+    publish_price(db_path, Tariff(
         local_rate_chf_kwh=Decimal("0.12"), grid_rate_chf_kwh=Decimal("0.28"),
         feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
     ))
@@ -374,7 +350,7 @@ def test_config_builder_excludes_meters_outside_validity_window(db_path, runtime
     create_meter(db_path, Meter("m1", "p1", "PV", "producer"))
     # This meter's validity window has already ended — must not appear in the built config.
     create_meter(db_path, Meter("m2", "p2", "Flat meter", "consumer", valid_until=date(2000, 1, 1)))
-    create_tariff(db_path, Tariff(
+    publish_price(db_path, Tariff(
         local_rate_chf_kwh=Decimal("0.12"), grid_rate_chf_kwh=Decimal("0.28"),
         feed_in_rate_chf_kwh=Decimal("0.08"), valid_from=date(2020, 1, 1),
     ))

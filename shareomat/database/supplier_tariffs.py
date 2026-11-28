@@ -4,8 +4,9 @@ File: shareomat/database/supplier_tariffs.py
 
 Purpose:
     Read and write grid operator (e.g. EBL) tariffs — these are informational
-    and used for comparison/control invoices only; Shareomat itself always
-    bills participants using the internal LEG tariff (shareomat.database.tariffs).
+    and used for comparison only; Shareomat bills participants with the price
+    of the contract version in force (ADR-0012 pt. 2). Shared by all LEGs of
+    the installation since schema 19.
 
 Part of:
     Shareomat — Swiss LEG/ZEV Settlement Engine
@@ -19,7 +20,6 @@ from pathlib import Path
 
 from shareomat.core.price_validation import finite_decimal, validate_period, validate_price_fields
 
-from shareomat.database.community import ensure_community_row_id
 from shareomat.database.sqlite import connect, date_to_str, now_iso, str_to_date
 from shareomat.models.external_data import SupplierTariff
 
@@ -75,18 +75,17 @@ def create_supplier_tariff(db_path: Path, tariff: SupplierTariff) -> SupplierTar
 
     with connect(db_path) as conn:
         with conn:
-            community_row_id = ensure_community_row_id(conn)
             cursor = conn.execute(
                 """
                 INSERT INTO supplier_tariffs
-                    (community_id, source, product, energy_rate_ht_chf_kwh, energy_rate_nt_chf_kwh,
+                    (source, product, energy_rate_ht_chf_kwh, energy_rate_nt_chf_kwh,
                      grid_rate_ht_chf_kwh, grid_rate_nt_chf_kwh, base_price_chf_year,
                      metering_price_chf_year, feed_in_rate_chf_kwh, hkn_rate_chf_kwh,
                      valid_from, valid_until, active, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    community_row_id, tariff.source, tariff.product,
+                    tariff.source, tariff.product,
                     _str(tariff.energy_rate_ht_chf_kwh), _str(tariff.energy_rate_nt_chf_kwh),
                     _str(tariff.grid_rate_ht_chf_kwh), _str(tariff.grid_rate_nt_chf_kwh),
                     _str(tariff.base_price_chf_year), _str(tariff.metering_price_chf_year),

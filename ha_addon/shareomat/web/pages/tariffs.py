@@ -8,8 +8,8 @@ Purpose:
     1. Netzbetreiber-Tarife (grid operator energy products, e.g. EBL Grau
        2027) — entered or imported HERE, and only picked as an
        informational reference in the contract. They never set the LEG price.
-    2. LEG-Preise — created by publishing a contract version (Vertrag);
-       listed here read-only so prices are never entered twice.
+    2. LEG-Preise — the published contract versions (Vertrag), the only source
+       of the LEG price since schema 19 (ADR-0012 pt. 2); listed here read-only.
 
 Notes:
     Routes (relative to /tariffs):
@@ -18,9 +18,6 @@ Notes:
         POST /vnb/new                  add one grid operator product by hand
         POST /vnb/<id>/toggle          activate/deactivate a grid operator product
         POST /vnb/<id>/delete          delete a grid operator product
-        GET/POST /new, /<id>/edit, /<id>/toggle
-                                       legacy manual LEG tariff routes (setup wizard
-                                       fallback without a contract; not linked in the UI)
 
 Part of:
     Shareomat — Swiss LEG/ZEV Settlement Engine
@@ -41,14 +38,8 @@ from shareomat.database.supplier_tariffs import (
     replace_supplier_tariffs,
     set_supplier_tariff_active,
 )
-from shareomat.database.tariffs import (
-    create_tariff,
-    get_tariff,
-    get_tariff_for_date,
-    list_tariffs,
-    set_tariff_active,
-    update_tariff,
-)
+from shareomat.database.contract_versions import list_contract_versions
+from shareomat.database.tariffs import get_tariff_for_date, tariff_of_version
 from shareomat.external_data.vnb_tariff_json import (
     EBL_TARIFF_JSON_URL,
     VnbTariffFetchError,
@@ -57,32 +48,15 @@ from shareomat.external_data.vnb_tariff_json import (
     parse_vnb_tariff_json,
 )
 from shareomat.models.external_data import SupplierTariff
-from shareomat.models.tariff import Tariff
 from shareomat.web.rendering import (
     FormError,
     RequestContext,
-    form_bool,
     form_date,
     form_decimal,
     form_required,
     render_page,
 )
 from shareomat.web.state import get_state
-
-
-def _tariff_from_form(ctx: RequestContext) -> Tariff:
-    valid_from = form_date(ctx, "valid_from")
-    if valid_from is None:
-        raise FormError("'Gültig ab' ist erforderlich.")
-    return Tariff(
-        local_rate_chf_kwh=form_decimal(ctx, "local_rate_chf_kwh", label="Lokaltarif CHF/kWh"),
-        grid_rate_chf_kwh=form_decimal(ctx, "grid_rate_chf_kwh", label="Netztarif CHF/kWh"),
-        feed_in_rate_chf_kwh=form_decimal(ctx, "feed_in_rate_chf_kwh", label="Einspeisetarif CHF/kWh"),
-        name=form_required(ctx, "name", label="Bezeichnung"),
-        valid_from=valid_from,
-        valid_until=form_date(ctx, "valid_until"),
-        active=form_bool(ctx, "active"),
-    )
 
 
 _RAPPEN_PER_CHF = Decimal("100")
@@ -114,11 +88,13 @@ def _vnb_id(ctx: RequestContext) -> int:
 
 
 def handle_get(ctx: RequestContext) -> str:
-    """Route to the tariff list, new-tariff form, or edit form."""
+    """The tariff list (grid-operator products and the LEG prices of the published contract versions)."""
     today = date.today()
 
     if not ctx.segments:
-        tariffs = list_tariffs(ctx.db_path)
+        tariffs = [tariff_of_version(v) for v in sorted(list_contract_versions(ctx.db_path),
+                                                        key=lambda v: v.valid_from or date.min)
+                   if v.status == "published"]
         current = get_tariff_for_date(ctx.db_path, today)
         return render_page(
             "tariffs/list.html", ctx, "tariffs",
@@ -126,20 +102,6 @@ def handle_get(ctx: RequestContext) -> str:
             vnb_tariffs=list_supplier_tariffs(ctx.db_path),
             default_import_url=EBL_TARIFF_JSON_URL.format(year=today.year + 1),
         )
-
-    if ctx.segments == ["new"]:
-        return render_page("tariffs/form.html", ctx, "tariffs", tariff=None, tariff_id=None)
-
-    if len(ctx.segments) == 2 and ctx.segments[1] == "edit":
-        try:
-            tariff_id = int(ctx.segments[0])
-        except ValueError:
-            tariff_id = -1
-        tariff = get_tariff(ctx.db_path, tariff_id)
-        if tariff is None:
-            return render_page("placeholders/coming_soon.html", ctx, "tariffs",
-                                title="Tarif nicht gefunden", description="")
-        return render_page("tariffs/form.html", ctx, "tariffs", tariff=tariff, tariff_id=tariff_id)
 
     return render_page("placeholders/coming_soon.html", ctx, "tariffs",
                         title="Seite nicht gefunden", description="")
@@ -186,36 +148,6 @@ def _handle_post(ctx: RequestContext) -> str | None:
             set_supplier_tariff_active(ctx.db_path, tariff.id, not tariff.active)
             state = "aktiviert" if not tariff.active else "deaktiviert"
             get_state().set_flash(f"Tarif '{tariff.product}' {state}.", ok=True)
-        return None
-
-    if ctx.segments == ["new"]:
-        create_tariff(ctx.db_path, _tariff_from_form(ctx))
-        get_state().set_flash("Tarif angelegt.", ok=True)
-        return None
-
-    if len(ctx.segments) == 2 and ctx.segments[1] == "edit":
-        try:
-            tariff_id = int(ctx.segments[0])
-        except ValueError:
-            raise FormError("Ungültige Tarif-ID.")
-        try:
-            update_tariff(ctx.db_path, tariff_id, _tariff_from_form(ctx))
-        except ValueError as exc:
-            raise FormError(str(exc))
-        get_state().set_flash("Tarif gespeichert.", ok=True)
-        return None
-
-    if len(ctx.segments) == 2 and ctx.segments[1] == "toggle":
-        try:
-            tariff_id = int(ctx.segments[0])
-        except ValueError:
-            raise FormError("Ungültige Tarif-ID.")
-        tariff = get_tariff(ctx.db_path, tariff_id)
-        if tariff is None:
-            raise FormError("Tarif wurde nicht gefunden.")
-        set_tariff_active(ctx.db_path, tariff_id, not tariff.active)
-        state = "aktiviert" if not tariff.active else "deaktiviert"
-        get_state().set_flash(f"Tarif {state}.", ok=True)
         return None
 
     raise FormError("Unbekannte Aktion.")

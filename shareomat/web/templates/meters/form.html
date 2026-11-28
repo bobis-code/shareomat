@@ -25,6 +25,8 @@
         </option>
         {% endfor %}
       </select>
+      {% if meter %}<div class="field-hint">Hier ändern korrigiert die Zuordnung über die ganze Laufzeit (nur solange
+        der Messpunkt in keiner freigegebenen Abrechnung steckt). Ein Wechsel ab einem Tag steht unten.</div>{% endif %}
     </div>
     <div class="field">
       <label for="role">Rolle</label>
@@ -58,7 +60,7 @@
     </div>
     <div class="field checkbox-row">
       <input type="checkbox" id="active" name="active" {{ 'checked' if meter is none or meter.active }}>
-      <label for="active" style="margin:0">Aktiv</label>
+      <label for="active" style="margin:0">Aktiv (nicht archiviert)</label>
     </div>
     <div class="actions-row">
       <button type="submit">Speichern</button>
@@ -66,4 +68,56 @@
     </div>
   </form>
 </div>
+{% if meter %}
+<div class="card">
+  <h2>Zuordnung zum Teilnehmer</h2>
+  <p class="field-hint">Wem der Messpunkt an welchem Tag gehört. Abgerechnet wird jeder Tag beim Teilnehmer dieses
+    Tages. Tage einer freigegebenen Abrechnung lassen sich nicht mehr ändern.</p>
+  {% if assignments %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Teilnehmer</th><th>Ab</th><th>Bis</th><th>Grund</th></tr></thead>
+      <tbody>
+        {% for a in assignments %}
+        <tr><td>{{ a.participant_id }}</td><td>{{ a.valid_from.strftime('%d.%m.%Y') if a.valid_from else 'offen' }}</td>
+          <td>{{ a.valid_until.strftime('%d.%m.%Y') if a.valid_until else 'offen' }}</td><td>{{ a.reason }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="ts">Keinem Teilnehmer zugeordnet.</p>
+  {% endif %}
+  <form class="form-card" method="post" action="{{ url_for('meters', suffix='/' + (meter.meter_id | path_segment) + '/assignment') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <h3>Wechsel ab einem Tag</h3>
+    <div class="field">
+      <label for="assignment_participant">Neuer Teilnehmer</label>
+      <select id="assignment_participant" name="assignment_participant">
+        {% for p in participants %}<option value="{{ p.participant_id }}">{{ p.label }} ({{ p.participant_id }})</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="assignment_from">Ab</label>
+      <input type="date" id="assignment_from" name="assignment_from" required>
+    </div>
+    <div class="field">
+      <label for="assignment_reason">Grund</label>
+      <select id="assignment_reason" name="assignment_reason">
+        {% for r in assignment_reasons %}<option value="{{ r }}">{{ r }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="actions-row"><button type="submit">Wechsel speichern</button></div>
+  </form>
+  <form class="form-card" method="post" action="{{ url_for('meters', suffix='/' + (meter.meter_id | path_segment) + '/assignment-end') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <h3>Zuordnung beenden</h3>
+    <div class="field">
+      <label for="assignment_until">Bis (letzter Tag)</label>
+      <input type="date" id="assignment_until" name="assignment_until" required>
+    </div>
+    <div class="actions-row"><button type="submit">Zuordnung beenden</button></div>
+  </form>
+</div>
+{% endif %}
 {% endblock %}

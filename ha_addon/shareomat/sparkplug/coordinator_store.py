@@ -14,7 +14,7 @@ Notes:
     changed while it was checking, and a commit to any table counts. Different
     tables are therefore not enough: these writes need their own file.
 
-    The table definitions are the existing ones from database/sqlite.py, and
+    The tables are defined here (they left shareomat.db with schema 19), and
     the existing database functions are used with this path. Data here can be
     recomputed at any time, so nothing is copied over from shareomat.db.
 """
@@ -24,9 +24,36 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from shareomat.database.sqlite import _SCHEMA_STATEMENTS, connect
+from shareomat.database.sqlite import connect
 
-_COORDINATOR_TABLES = ("consumption_forecasts", "day_ahead_prices")
+_COORDINATOR_STATEMENTS = (
+    """
+    CREATE TABLE IF NOT EXISTS consumption_forecasts (
+        id INTEGER PRIMARY KEY,
+        scope TEXT NOT NULL DEFAULT 'leg',
+        participant_id TEXT NOT NULL DEFAULT '',
+        slot_start TEXT NOT NULL,
+        forecast_kwh REAL,
+        quality TEXT NOT NULL,
+        method TEXT NOT NULL,
+        sample_count INTEGER NOT NULL DEFAULT 0,
+        data_period_start TEXT,
+        data_period_end TEXT,
+        computed_at TEXT NOT NULL,
+        UNIQUE(scope, participant_id, slot_start)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_consumption_forecasts_slot ON consumption_forecasts(slot_start)",
+    """
+    CREATE TABLE IF NOT EXISTS day_ahead_prices (
+        id INTEGER PRIMARY KEY,
+        slot_start TEXT NOT NULL UNIQUE,
+        price_chf_kwh TEXT NOT NULL,
+        computed_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_day_ahead_prices_slot ON day_ahead_prices(slot_start)",
+)
 
 
 class CoordinatorStoreError(RuntimeError):
@@ -55,10 +82,9 @@ def ensure_separate_from(db_path: Path, store: Path) -> None:
 
 def init_coordinator_db(path: Path) -> None:
     """Create the two tables and their indexes if missing. Idempotent."""
-    statements = [s for s in _SCHEMA_STATEMENTS if any(table in s for table in _COORDINATOR_TABLES)]
     with connect(path) as conn:
         with conn:
-            for statement in statements:
+            for statement in _COORDINATOR_STATEMENTS:
                 conn.execute(statement)
 
 

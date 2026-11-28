@@ -136,8 +136,8 @@ def create_admin(db_path: Path, username: str, password: str, *, display_name: s
     with connect(db_path) as conn:
         with conn:
             cur = conn.execute(
-                "INSERT INTO auth_users (username, display_name, role, enabled, password_hash, password_changed_at, "
-                "created_at, updated_at) VALUES (?, ?, 'admin', 1, ?, ?, ?, ?)",
+                "INSERT INTO auth_users (username, display_name, role, is_installation_admin, enabled, password_hash, "
+                "password_changed_at, created_at, updated_at) VALUES (?, ?, 'admin', 1, 1, ?, ?, ?, ?)",
                 (username, display_name.strip(), hash_password(password), now, now, now))
             record_event(conn, "auth_user", cur.lastrowid, "created", f"Administrator {username}")
     return get_user(db_path, cur.lastrowid)

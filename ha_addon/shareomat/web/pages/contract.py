@@ -711,7 +711,7 @@ def handle_get(ctx: RequestContext) -> str:
         if source is not None:
             form_version = replace(
                 source, id=None, version=0, status=CONTRACT_STATUS_DRAFT,
-                valid_from=None, valid_until=None, tariff_id=None, supersedes_version_id=None,
+                valid_from=None, valid_until=None, supersedes_version_id=None,
             )
 
     if form_version is None:
@@ -914,7 +914,7 @@ def handle_post(ctx: RequestContext) -> str | None:
         warning = _vnb_notice_warning(current_version, valid_from)
         try:
             assign_contract(
-                ctx.db_path, participant_id, current_version.id, current_version.tariff_id,
+                ctx.db_path, participant_id, current_version.id,
                 joined_at=valid_from, accepted_at=None,
             )
         except ParticipantContractError as exc:

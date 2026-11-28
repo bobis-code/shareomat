@@ -36,7 +36,9 @@
   </div>
   <div class="ts" style="margin-top:12px">
     Gemeinschaft: {{ detail.run.community_name }} ({{ detail.run.community_id }}) &middot;
-    Tarif: {{ detail.run.tariff_name }} ({{ detail.run.local_rate_chf_kwh }} / {{ detail.run.grid_rate_chf_kwh }} / {{ detail.run.feed_in_rate_chf_kwh }} CHF/kWh) &middot;
+    LEG-Preis: {{ detail.run.price_label }}
+    {% for p in detail.run.prices %}({{ p.valid_from.strftime("%d.%m.") }}–{{ p.valid_until.strftime("%d.%m.%Y") }}:
+      {{ p.local_rate_chf_kwh }} Bezug / {{ p.feed_in_rate_chf_kwh }} Vergütung / {{ p.admin_fee_chf_kwh }} Verwaltung CHF/kWh){% if not loop.last %}, {% endif %}{% endfor %} &middot;
     Berechnet am {{ detail.run.computed_at.strftime("%Y-%m-%d %H:%M") }}
     {% if detail.run.released_at %} &middot; Freigegeben am {{ detail.run.released_at.strftime("%Y-%m-%d %H:%M") }}{% endif %}
   </div>

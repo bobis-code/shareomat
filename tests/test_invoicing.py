@@ -47,7 +47,7 @@ from shareomat.database.invoicing import (
 from shareomat.database.meters import create_meter
 from shareomat.database.participants import create_participant, update_participant
 from shareomat.database.sqlite import connect, init_db
-from shareomat.database.tariffs import create_tariff
+from tests.contract_price import enroll_all, publish_price
 from shareomat.models.community import Community
 from shareomat.models.meter import Meter
 from shareomat.models.invoicing import PaymentProfile
@@ -88,7 +88,7 @@ def db_path(tmp_path):
     create_meter(path, Meter(M2, "cons_a", "Bezug A", "consumer"))
     create_meter(path, Meter(M4, "cons_b", "Bezug B", "consumer"))
     create_meter(path, Meter(M3, "prosumer", "Haus", "producer_consumer"))
-    create_tariff(path, Tariff(local_rate_chf_kwh=Decimal("0.10"), grid_rate_chf_kwh=Decimal("0"),
+    publish_price(path, Tariff(local_rate_chf_kwh=Decimal("0.10"), grid_rate_chf_kwh=Decimal("0"),
                                feed_in_rate_chf_kwh=Decimal("0.10"), valid_from=date(2020, 1, 1)))
     return path
 
@@ -263,6 +263,7 @@ def test_payouts_never_exceed_received_payments(db_path, runtime):
     """P0-01 reproduced: credits 0.01/0.03/0.03, payments arriving in single cents."""
     create_participant(db_path, _addr("solar2", "Solar 2"))
     create_meter(db_path, Meter(M5, "solar2", "PV 2", "producer"))
+    enroll_all(db_path)                       # joins after the test price was published
     channels = _CHANNELS + [(M5, "export")]
     run_id = _released_run(db_path, runtime, {(M1, "export"): "0.1", (M3, "export"): "0.3",
                                               (M5, "export"): "0.3", (M2, "import"): "0.3",
@@ -566,6 +567,7 @@ def _three_producers(db_path, runtime):
     """Credits 0.01 / 0.03 / 0.03, invoices A 0.03 / B 0.04."""
     create_participant(db_path, _addr("solar2", "Solar 2"))
     create_meter(db_path, Meter(M5, "solar2", "PV 2", "producer"))
+    enroll_all(db_path)                       # joins after the test price was published
     run_id = _released_run(db_path, runtime, {(M1, "export"): "0.1", (M3, "export"): "0.3",
                                               (M5, "export"): "0.3", (M2, "import"): "0.3",
                                               (M4, "import"): "0.4"}, channels=_CHANNELS + [(M5, "export")])

@@ -25,8 +25,9 @@ from tests.swisseldex_fake import FakeMailbox, session_factory
 from tests.test_billing_atomicity import case, case_rows  # noqa: F401
 
 _TABLES = (
-    "communities", "participants", "meters", "tariffs", "contract_versions", "participant_contract",
-    "billing_runs", "billing_records", "meter_readings", "settings", "data_imports", "audit_events",
+    "communities", "participants", "meters", "meter_assignments", "contract_versions", "participant_contract",
+    "billing_runs", "billing_records", "meter_readings", "installation_settings", "community_settings",
+    "data_imports", "audit_events",
 )
 
 

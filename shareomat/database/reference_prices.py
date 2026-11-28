@@ -6,7 +6,7 @@ Purpose:
     Read and write official reference prices (e.g. BFE's quarterly PV
     reference market price per Art. 15 EnFV), used for final/official
     feed-in settlement — as opposed to the running, non-official forecast
-    in shareomat.database.price_forecasts.
+    in the former monthly price forecast (removed with schema 19).
 
 Part of:
     Shareomat — Swiss LEG/ZEV Settlement Engine

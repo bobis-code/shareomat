@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from shareomat.database.community import ensure_community_row_id
+from shareomat.database.setting_store import read_settings, write_setting
 from shareomat.database.sqlite import connect, now_iso
 from shareomat.models.external_data import ExternalDataSettings
 
@@ -30,11 +30,8 @@ _KEY_MUNICIPALITY_BFS_NUMBER = "municipality_bfs_number"
 def get_external_data_settings(db_path: Path) -> ExternalDataSettings:
     """Return the stored external-data settings, defaulting to empty values if unset."""
     with connect(db_path) as conn:
-        rows = conn.execute(
-            "SELECT setting_key, setting_value FROM settings WHERE setting_key = ?",
-            (_KEY_MUNICIPALITY_BFS_NUMBER,),
-        ).fetchall()
-    stored = {r["setting_key"]: r["setting_value"] for r in rows}
+        rows = read_settings(conn, [_KEY_MUNICIPALITY_BFS_NUMBER])
+    stored = {key: row["setting_value"] for key, row in rows.items()}
     return ExternalDataSettings(municipality_bfs_number=stored.get(_KEY_MUNICIPALITY_BFS_NUMBER, ""))
 
 
@@ -43,15 +40,5 @@ def save_external_data_settings(db_path: Path, settings: ExternalDataSettings) -
     now = now_iso()
     with connect(db_path) as conn:
         with conn:
-            community_row_id = ensure_community_row_id(conn)
-            for key, value in ((_KEY_MUNICIPALITY_BFS_NUMBER, settings.municipality_bfs_number),):
-                conn.execute(
-                    """
-                    INSERT INTO settings (community_id, setting_key, setting_value, updated_at)
-                    VALUES (?, ?, ?, ?)
-                    ON CONFLICT(community_id, setting_key)
-                    DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at
-                    """,
-                    (community_row_id, key, value, now),
-                )
+            write_setting(conn, _KEY_MUNICIPALITY_BFS_NUMBER, settings.municipality_bfs_number, now)
     return get_external_data_settings(db_path)

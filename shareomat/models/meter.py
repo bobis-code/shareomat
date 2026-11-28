@@ -19,8 +19,10 @@ Notes:
         meter_id       — real technical meter ID from EBL/grid operator
         participant_id — business/billing identity the meter belongs to
 
-    valid_from/valid_until describe the meter's assignment window; active
-    is an independent on/off switch a manager can flip regardless of dates.
+    valid_from/valid_until are the lifetime of the metering point. Which
+    participant it belongs to on a day is a MeterAssignment (schema 19,
+    ADR-0012 pt. 3); Meter.participant_id is the participant of the current
+    assignment, for display. active means "not archived".
 """
 
 from __future__ import annotations
@@ -46,3 +48,20 @@ class Meter:
     # the grid operator states it (free text, e.g. "3 x 25 A" or "17 kVA").
     generation_kwp: Decimal | None = None
     connection_power: str = ""
+
+
+@dataclass
+class MeterAssignment:
+    """Which participant a metering point belongs to, from when until when (None = open)."""
+
+    meter_id: str              # metering point id (mpid)
+    participant_id: str        # participant code
+    valid_from: date | None
+    valid_until: date | None
+    reason: str
+    id: int | None = None
+    created_by: str = ""
+
+    def covers(self, day: date) -> bool:
+        return (self.valid_from is None or self.valid_from <= day) and (
+            self.valid_until is None or day <= self.valid_until)

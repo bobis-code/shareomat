@@ -34,6 +34,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from shareomat.database.audit import record_event
+from shareomat.database.community import ensure_community_row_id
 from shareomat.database.participant_contract import ParticipantContractError, mark_notified_in
 from shareomat.database.sqlite import connect, date_to_str, now_iso, str_to_date
 from shareomat.models.contract_notice import (
@@ -78,7 +79,7 @@ def _write_txn(db_path: Path) -> Iterator[sqlite3.Connection]:
 
 def _to_notice(row) -> ContractNotice:
     return ContractNotice(
-        id=row["id"], assignment_id=row["assignment_id"], participant_id=row["participant_id"],
+        id=row["id"], assignment_id=row["assignment_id"], participant_id=row["participant_code_snapshot"],
         participant_label=row["participant_label"], contract_version_id=row["contract_version_id"],
         contract_version=row["contract_version"], method=row["method"],
         notice_date=str_to_date(row["notice_date"]), recipient=row["recipient"], subject=row["subject"],
@@ -94,12 +95,14 @@ def _insert(conn, *, assignment_id: int, participant_id: str, participant_label:
             attachment_name: str, contract_sha256: str, status: str, created_by: str) -> int:
     cursor = conn.execute(
         """
-        INSERT INTO contract_notices (assignment_id, participant_id, participant_label, contract_version_id,
+        INSERT INTO contract_notices (community_id, assignment_id, participant_code_snapshot, participant_label,
+                                      contract_version_id,
             contract_version, method, notice_date, recipient, subject, body, attachment_name, contract_sha256,
             status, created_by, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (assignment_id, participant_id, participant_label, contract_version_id, contract_version, method,
+        (ensure_community_row_id(conn), assignment_id, participant_id, participant_label, contract_version_id,
+         contract_version, method,
          date_to_str(notice_date), recipient, subject, body, attachment_name, contract_sha256, status,
          created_by, now_iso()),
     )
@@ -189,7 +192,7 @@ def finish_email(db_path: Path, notice_id: int, *, sent: bool, uncertain: bool =
         if sent:
             note = _record_notice(conn, row, f"E-Mail an {row['recipient']}, {detail}, Mitteilung Nr. {notice_id}",
                                   recorded_by)
-        record_event(conn, "participant", row["participant_id"], f"notice_email_{status}",
+        record_event(conn, "participant", row["participant_code_snapshot"], f"notice_email_{status}",
                      f"Vertragsmitteilung v{row['contract_version']} Nr. {notice_id}: {detail}"
                      + (f" (nicht eingetragen: {note})" if note else ""))
     return note
@@ -230,7 +233,7 @@ def resolve_unclear(db_path: Path, notice_id: int, *, found_in_sent: bool, recor
                                              f"Mitteilung Nr. {notice_id}", recorded_by)
         else:
             _finish(conn, notice_id, NOTICE_STATUS_FAILED, "nicht im Postfach unter «Gesendet» (bestätigt)")
-        record_event(conn, "participant", row["participant_id"], "notice_email_resolved",
+        record_event(conn, "participant", row["participant_code_snapshot"], "notice_email_resolved",
                      f"Vertragsmitteilung Nr. {notice_id}: " + ("gefunden" if found_in_sent else "nicht gesendet"))
     return note
 

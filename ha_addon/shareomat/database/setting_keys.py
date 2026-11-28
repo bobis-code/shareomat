@@ -1,0 +1,77 @@
+# -*- coding: utf-8 -*-
+"""
+File: shareomat/database/setting_keys.py
+
+Purpose:
+    The one list of setting keys Shareomat knows, and where each one lives
+    since schema 19: installation_settings (one per installation) or
+    community_settings (one per LEG). A key that is not on this list is
+    refused on write; secrets are never a setting (ADR-0012 pt. 10).
+
+Part of:
+    Shareomat — Swiss LEG/ZEV Settlement Engine
+
+Notes:
+    The schema-19 migration (shareomat.database.migration19) uses the same
+    list to move the rows of the old `settings` table, so a key always ends
+    up where the code reads it.
+"""
+
+from __future__ import annotations
+
+from shareomat.core.email_templates import TEMPLATE_SPECS
+
+SCOPE_INSTALLATION = "installation"
+SCOPE_COMMUNITY = "community"
+SCOPE_RETIRED = "retired"
+SCOPE_SECRET = "secret"
+
+# Write-once backup of the Swisseldex originals (ADR-0010): one network storage per installation.
+INSTALLATION_KEYS = frozenset({"raw_backup_mode", "raw_backup_mount", "raw_backup_subdir"})
+
+_COMMUNITY_FIXED_KEYS = frozenset({
+    # OperationSettings of the LEG: automation switches (E8) and the HT/NT window.
+    "auto_create_billing", "auto_create_invoices", "auto_send_invoices",
+    "peak_start_hour", "peak_end_hour", "peak_weekdays_only",
+    # Contract master data (shareomat.database.contract_settings).
+    "contract_representative_name", "contract_representative_address_line",
+    "contract_representative_postal_code", "contract_representative_city",
+    "contract_representative_email", "contract_grid_operator", "contract_distribution_method",
+    # Payment profile of the invoices (shareomat.database.invoicing).
+    "invoice_payment_profile", "invoice_payment_profile_confirmed",
+    # Swisseldex schedule (one account per LEG, E4) and the municipality for ElCom tariffs.
+    "swisseldex_auto_sync", "swisseldex_sync_interval_hours", "municipality_bfs_number",
+})
+
+# Settings of the CSV path, removed in 0.6.34 (ADR-0012 pt. 8): not taken over by the migration.
+RETIRED_KEYS = frozenset({
+    "archive_processed", "auto_scan_enabled", "cron_schedule", "meter_data_source",
+    "scan_interval_seconds", "unknown_meter_policy",
+})
+
+# Stored as a setting until 0.6.34; lives in the secret store since 0.6.35 (shareomat.secret_store).
+SECRET_KEYS = frozenset({"entsoe_api_token"})
+
+
+def _email_template_keys() -> frozenset[str]:
+    keys = set()
+    for kind in TEMPLATE_SPECS:
+        keys.add(f"email_template.{kind}.subject")
+        keys.add(f"email_template.{kind}.body")
+    return frozenset(keys)
+
+
+COMMUNITY_KEYS = _COMMUNITY_FIXED_KEYS | _email_template_keys()
+
+
+def scope_of(key: str) -> str | None:
+    """Where a key lives (SCOPE_*), or None for a key Shareomat does not know."""
+    if key in INSTALLATION_KEYS:
+        return SCOPE_INSTALLATION
+    if key in COMMUNITY_KEYS:
+        return SCOPE_COMMUNITY
+    if key in RETIRED_KEYS:
+        return SCOPE_RETIRED
+    if key in SECRET_KEYS:
+        return SCOPE_SECRET
+    return None

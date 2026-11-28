@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Tests for the external-data database layer (supplier_tariffs, reference_prices, price_forecasts, data_imports, external_settings)."""
+"""Tests for the external-data database layer (supplier_tariffs, reference_prices, data_imports, external_settings)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ import pytest
 
 from shareomat.database.data_imports import list_recent_imports, record_import
 from shareomat.database.external_settings import get_external_data_settings, save_external_data_settings
-from shareomat.database.price_forecasts import list_price_forecasts, save_price_forecast
 from shareomat.database.reference_prices import (
     get_reference_price_for_period,
     list_reference_prices,
@@ -21,7 +20,6 @@ from shareomat.database.supplier_tariffs import create_supplier_tariff, list_sup
 from shareomat.models.external_data import (
     DataImportRecord,
     ExternalDataSettings,
-    PriceForecast,
     ReferencePrice,
     SupplierTariff,
 )
@@ -69,18 +67,6 @@ def test_get_reference_price_for_period_matches_covering_range(db_path):
     assert found is not None
     assert found.price_chf_kwh == Decimal("0.08")
     assert get_reference_price_for_period(db_path, "pv", date(2027, 1, 1)) is None
-
-
-def test_price_forecast_roundtrip(db_path):
-    save_price_forecast(db_path, PriceForecast(
-        period_start=date(2026, 7, 1), period_end=date(2026, 7, 31),
-        forecast_price_chf_kwh=Decimal("0.075"), sources=["entsoe", "snb"],
-        completeness_pct=Decimal("95.5"), computed_at=datetime.now(timezone.utc),
-    ))
-    forecasts = list_price_forecasts(db_path)
-    assert len(forecasts) == 1
-    assert forecasts[0].sources == ["entsoe", "snb"]
-    assert forecasts[0].forecast_price_chf_kwh == Decimal("0.075")
 
 
 def test_data_import_log_is_append_only_and_ordered(db_path):
