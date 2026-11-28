@@ -101,6 +101,8 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0016](ADR-0016-verbindungen-und-zugangsdaten-sichern.md) —
   Verbindungen (SMTP, Swisseldex, MQTT) in der Weboberfläche, Rangfolge der Quellen,
   «Zugangsdaten sichern» verschlüsselt mit Passphrase
+* [ADR-0017](ADR-0017-mehrere-legs-adresse-auswahl-und-rechte.md) —
+  mehrere LEGs in der Oberfläche: LEG in der Adresse, LEG-Auswahl, Seite «LEGs», Rechte pro LEG
 
 ## Verbindlichkeit
 

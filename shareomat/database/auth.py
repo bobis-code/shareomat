@@ -67,6 +67,7 @@ class User:
     role: str
     enabled: bool
     password_changed_at: datetime
+    is_installation_admin: bool = False
 
 
 @dataclass
@@ -98,7 +99,15 @@ def token_hash(token: str) -> str:
 
 def _row_user(r) -> User:
     return User(id=r["id"], username=r["username"], display_name=r["display_name"], role=r["role"],
-                enabled=bool(r["enabled"]), password_changed_at=_ts(r["password_changed_at"]))
+                enabled=bool(r["enabled"]), password_changed_at=_ts(r["password_changed_at"]),
+                is_installation_admin=bool(r["is_installation_admin"]))
+
+
+def leg_roles(db_path: Path, user_id: int) -> dict[int, str]:
+    """The user's role in each LEG (user_leg_roles); an installation admin needs none."""
+    with connect(db_path) as conn:
+        return {r["community_id"]: r["role"] for r in conn.execute(
+            "SELECT community_id, role FROM user_leg_roles WHERE user_id = ?", (user_id,))}
 
 
 # ── accounts ────────────────────────────────────────────────────────────────
@@ -231,7 +240,8 @@ def create_session(db_path: Path, user_id: int, *, remember: bool, user_agent: s
 
 def _row_session(r) -> Session:
     user = User(id=r["user_id"], username=r["username"], display_name=r["display_name"], role=r["role"],
-                enabled=bool(r["enabled"]), password_changed_at=_ts(r["password_changed_at"]))
+                enabled=bool(r["enabled"]), password_changed_at=_ts(r["password_changed_at"]),
+                is_installation_admin=bool(r["is_installation_admin"]))
     return Session(id=r["id"], user=user, csrf_token=r["csrf_token"], remember=bool(r["remember"]),
                    created_at=_ts(r["created_at"]), last_seen_at=_ts(r["last_seen_at"]),
                    expires_at=_ts(r["expires_at"]), auth_at=_ts(r["auth_at"]), user_agent=r["user_agent"],
@@ -239,7 +249,7 @@ def _row_session(r) -> Session:
 
 
 _SESSION_SELECT = """
-    SELECT s.*, u.username, u.display_name, u.role, u.enabled, u.password_changed_at
+    SELECT s.*, u.username, u.display_name, u.role, u.enabled, u.password_changed_at, u.is_installation_admin
     FROM auth_sessions s JOIN auth_users u ON u.id = s.user_id
 """
 

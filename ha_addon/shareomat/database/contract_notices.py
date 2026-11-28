@@ -34,7 +34,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from shareomat.database.audit import record_event
-from shareomat.database.community import ensure_community_row_id
+from shareomat.database.community import current_community_row_id, ensure_community_row_id
 from shareomat.database.participant_contract import ParticipantContractError, mark_notified_in
 from shareomat.database.sqlite import connect, date_to_str, now_iso, str_to_date
 from shareomat.models.contract_notice import (
@@ -90,6 +90,11 @@ def _to_notice(row) -> ContractNotice:
     )
 
 
+def _leg(conn) -> int:
+    leg = current_community_row_id(conn)
+    return leg if leg is not None else -1
+
+
 def _insert(conn, *, assignment_id: int, participant_id: str, participant_label: str, contract_version_id: int,
             contract_version: int, method: str, notice_date: date, recipient: str, subject: str, body: str,
             attachment_name: str, contract_sha256: str, status: str, created_by: str) -> int:
@@ -110,7 +115,8 @@ def _insert(conn, *, assignment_id: int, participant_id: str, participant_label:
 
 
 def _load(conn, notice_id: int):
-    row = conn.execute("SELECT * FROM contract_notices WHERE id = ?", (notice_id,)).fetchone()
+    row = conn.execute("SELECT * FROM contract_notices WHERE id = ? AND community_id = ?",
+                       (notice_id, _leg(conn))).fetchone()
     if row is None:
         raise ContractNoticeError(f"Mitteilung {notice_id} wurde nicht gefunden.")
     return row
@@ -240,14 +246,16 @@ def resolve_unclear(db_path: Path, notice_id: int, *, found_in_sent: bool, recor
 
 def get_notice(db_path: Path, notice_id: int) -> ContractNotice | None:
     with connect(db_path) as conn:
-        row = conn.execute("SELECT * FROM contract_notices WHERE id = ?", (notice_id,)).fetchone()
+        row = conn.execute("SELECT * FROM contract_notices WHERE id = ? AND community_id = ?",
+                       (notice_id, _leg(conn))).fetchone()
     return _to_notice(row) if row else None
 
 
 def list_notices(db_path: Path, *, limit: int = 500) -> list[ContractNotice]:
     """Newest first."""
     with connect(db_path) as conn:
-        rows = conn.execute("SELECT * FROM contract_notices ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        rows = conn.execute("SELECT * FROM contract_notices WHERE community_id = ? ORDER BY id DESC LIMIT ?",
+                            (_leg(conn), limit)).fetchall()
     return [_to_notice(r) for r in rows]
 
 

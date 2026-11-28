@@ -11,11 +11,12 @@ Part of:
 Notes:
     Since schema 19 the table holds several LEGs (ADR-0012 pt. 1), each with
     a key Shareomat gives it (leg-0001, from the AUTOINCREMENT id, never
-    reused) and the grid operator's CommunityID as community_ref. Until the
-    web UI and the processes choose a LEG (P8), the code works with the
-    first one by id, as before. ensure_community_row_id() resolves that
-    LEG for the other modules and creates an empty one if the setup wizard
-    has not run yet.
+    reused) and the grid operator's CommunityID as community_ref. The LEG a
+    request works on comes from shareomat.leg_context (the web server sets it
+    from the address /leg/<key>/…); without one, the first LEG by id applies,
+    as before. current_community_row_id() is the one place every other module
+    asks; ensure_community_row_id() also creates an empty LEG if the setup
+    wizard has not run yet.
 
     The Python model keeps its names until P8: Community.community_id is the
     CommunityID (column community_ref), Community.active means "not archived".
@@ -28,6 +29,7 @@ from pathlib import Path
 
 from shareomat.database.schema import community_key
 from shareomat.database.sqlite import connect, date_to_str, now_iso, str_to_date
+from shareomat.leg_context import active_leg
 from shareomat.models.community import Community
 
 
@@ -78,25 +80,47 @@ def _insert_community(conn: sqlite3.Connection, community: Community, now: str) 
 
 
 def get_community(db_path: Path) -> Community | None:
-    """Return the community, or None if none has been created yet (fresh install)."""
+    """Return the current LEG, or None if none has been created yet (fresh install)."""
     with connect(db_path) as conn:
-        row = conn.execute("SELECT * FROM communities ORDER BY id LIMIT 1").fetchone()
+        row_id = current_community_row_id(conn)
+        row = conn.execute("SELECT * FROM communities WHERE id = ?", (row_id,)).fetchone() if row_id else None
         return _row_to_community(row) if row else None
 
 
 def get_community_key(db_path: Path) -> str | None:
-    """The key of the community (leg-0001), or None on a fresh install."""
+    """The key of the current LEG (leg-0001), or None on a fresh install."""
     with connect(db_path) as conn:
-        row = conn.execute("SELECT key FROM communities ORDER BY id LIMIT 1").fetchone()
+        row_id = current_community_row_id(conn)
+        row = conn.execute("SELECT key FROM communities WHERE id = ?", (row_id,)).fetchone() if row_id else None
         return row["key"] if row else None
 
 
+def list_legs(db_path: Path, *, include_archived: bool = False) -> list[dict]:
+    """Every LEG as {id, key, name, archived}, in key order (for the LEG selector)."""
+    query = "SELECT id, key, display_name, archived_at FROM communities"
+    if not include_archived:
+        query += " WHERE archived_at IS NULL"
+    with connect(db_path) as conn:
+        return [{"id": r["id"], "key": r["key"], "name": r["display_name"] or r["key"],
+                 "archived": r["archived_at"] is not None}
+                for r in conn.execute(query + " ORDER BY id")]
+
+
+def leg_row_id_by_key(db_path: Path, key: str) -> int | None:
+    """Internal id of the LEG with this key, or None (unknown or archived)."""
+    with connect(db_path) as conn:
+        row = conn.execute("SELECT id FROM communities WHERE key = ? AND archived_at IS NULL", (key,)).fetchone()
+        return row["id"] if row else None
+
+
 def save_community(db_path: Path, community: Community) -> Community:
-    """Create or update the community row (the first one by id)."""
+    """Create or update the current LEG (or the first one, if none is chosen)."""
     now = now_iso()
     with connect(db_path) as conn:
         with conn:
-            existing = conn.execute("SELECT id, archived_at FROM communities ORDER BY id LIMIT 1").fetchone()
+            row_id = current_community_row_id(conn)
+            existing = (conn.execute("SELECT id, archived_at FROM communities WHERE id = ?", (row_id,)).fetchone()
+                        if row_id else None)
             if existing:
                 archived_at = None if community.active else (existing["archived_at"] or now)
                 conn.execute(
@@ -126,13 +150,30 @@ def ensure_community_row_id(conn: sqlite3.Connection) -> int:
     Used by participants/meters/contract CRUD so they can insert rows even
     before the setup wizard's "Gemeinschaft" step has run.
     """
-    row = conn.execute("SELECT id FROM communities ORDER BY id LIMIT 1").fetchone()
-    if row:
-        return row["id"]
+    row_id = current_community_row_id(conn)
+    if row_id is not None:
+        return row_id
     return _insert_community(conn, Community(community_id="", name=""), now_iso())
 
 
 def current_community_row_id(conn: sqlite3.Connection) -> int | None:
-    """The internal id of the community the code works with until P8, or None on a fresh install."""
-    row = conn.execute("SELECT id FROM communities ORDER BY id LIMIT 1").fetchone()
-    return row["id"] if row else None
+    """The internal id of the LEG this request works on (shareomat.leg_context), else the first by id.
+
+    A chosen LEG that does not exist gives None: nothing is read or written for it (fail closed).
+    Without a choice the first LEG that is not archived applies.
+    """
+    chosen = active_leg()
+    if chosen is not None:
+        row = conn.execute("SELECT id FROM communities WHERE id = ?", (chosen,)).fetchone()
+        return row[0] if row else None
+    # Without a choice: the first LEG that is not archived (the first of all if every one is archived).
+    row = conn.execute("SELECT id FROM communities ORDER BY archived_at IS NOT NULL, id LIMIT 1").fetchone()
+    return row[0] if row else None
+
+
+def create_community(db_path: Path, community: Community) -> str:
+    """Create another LEG; returns its key (leg-NNNN, never used before)."""
+    with connect(db_path) as conn:
+        with conn:
+            row_id = _insert_community(conn, community, now_iso())
+            return conn.execute("SELECT key FROM communities WHERE id = ?", (row_id,)).fetchone()["key"]

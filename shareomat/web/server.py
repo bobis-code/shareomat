@@ -52,6 +52,7 @@ from shareomat.web.pages import (
     connections,
     contract,
     dashboard,
+    legs as legs_page,
     documents,
     email_templates,
     external_data,
@@ -125,6 +126,7 @@ _PAGE_MODULES = {
     "live_energy": _load_live_energy_page(),
     "settings": settings_page,
     "connections": connections,
+    "legs": legs_page,
     "external_data": external_data,
     "apps": apps,
 }
@@ -252,10 +254,45 @@ class _Handler(BaseHTTPRequestHandler):
 
     # ── GET ──────────────────────────────────────────────────────────────
 
+    def _leg_scope(self):
+        """The LEG of this request from its address (/leg/<key>/…), as a use_leg() block; None for an unknown key.
+
+        The prefix is removed from self.path, so routing stays as it was. Without a prefix the first LEG
+        applies. Links carry /leg/<key> only once there is more than one LEG (shareomat.web.navigation).
+        """
+        from shareomat.database.community import leg_row_id_by_key, list_legs
+        from shareomat.leg_context import use_leg
+
+        db_path = get_state().db_path
+        raw = urlparse(self.path)
+        parts = raw.path.split("/")
+        legs = list_legs(db_path) if db_path is not None else []
+        self.leg_from_address = len(parts) >= 3 and parts[1] == "leg"     # read by login.gate
+        if self.leg_from_address:
+            row_id = leg_row_id_by_key(db_path, unquote(parts[2])) if db_path is not None else None
+            if row_id is None:
+                return None
+            rest = "/" + "/".join(parts[3:])
+            self.path = rest + (f"?{raw.query}" if raw.query else "")
+            key = unquote(parts[2])
+            return use_leg(row_id, f"/leg/{key}" if len(legs) > 1 else "")
+        if len(legs) > 1:
+            return use_leg(legs[0]["id"], f"/leg/{legs[0]['key']}")
+        return use_leg(None)
+
+    def _not_found(self) -> None:
+        self.send_response(404)
+        self.end_headers()
+
     def do_GET(self) -> None:
         """Static files and login pages are public; everything else only behind the login gate."""
         try:
-            self._do_get()
+            scope = self._leg_scope()
+            if scope is None:
+                self._not_found()
+                return
+            with scope:
+                self._do_get()
         finally:
             set_principal(None)
 
@@ -356,7 +393,12 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         """Login pages are public; every other POST only behind the gate, which runs before the body is read."""
         try:
-            self._do_post()
+            scope = self._leg_scope()
+            if scope is None:
+                self._not_found()
+                return
+            with scope:
+                self._do_post()
         finally:
             set_principal(None)
 
@@ -443,6 +485,7 @@ class _Handler(BaseHTTPRequestHandler):
         "backup.manage": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben (Sicherungen enthalten alle Daten).",
         "raw_backup.configure": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um die Rohdatensicherung zu ändern.",
         "secrets.change": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um Zugangsdaten zu ändern.",
+        "legs.manage": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um LEGs anzulegen oder zu archivieren.",
     }
 
     def _check_recent_auth(self, route: str, segments: list[str], form: dict) -> None:

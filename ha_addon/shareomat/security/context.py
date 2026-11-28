@@ -38,6 +38,8 @@ class Principal:
     auth_at: datetime
     remember: bool = False
     flash: dict = field(default_factory=dict)   # {"msg": str, "ok": bool} — persisted per session
+    is_installation_admin: bool = False         # every permission in every LEG (E3)
+    leg_roles: dict = field(default_factory=dict)   # LEG row id -> role, for everyone else (P8c)
 
     @property
     def label(self) -> str:

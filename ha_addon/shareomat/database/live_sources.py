@@ -29,6 +29,7 @@ from datetime import datetime
 from pathlib import Path
 
 from shareomat.database.audit import record_event
+from shareomat.database.community import current_community_row_id
 from shareomat.database.sqlite import connect, now_iso
 from shareomat.leg_const import METER_ROLE_CONSUMER, METER_ROLE_GRID
 from shareomat.models.live_source import (
@@ -116,7 +117,8 @@ def list_live_sources(db_path: Path, *, include_retired: bool = False) -> list[L
 
 def get_live_source(db_path: Path, source_id: int) -> LiveSource | None:
     with connect(db_path) as conn:
-        row = conn.execute(_SELECT + " WHERE s.id = ?", (source_id,)).fetchone()
+        row = conn.execute(_SELECT + " WHERE s.id = ? AND m.community_id = ?",
+                           (source_id, current_community_row_id(conn))).fetchone()
         return _row_to_source(row) if row else None
 
 
@@ -208,8 +210,8 @@ def _validated_config(adapter: str, mode: str, config: dict | None) -> dict:
 
 def _meter_row(conn: sqlite3.Connection, meter_id: str) -> sqlite3.Row:
     row = conn.execute(
-        "SELECT id, role FROM meters WHERE mpid = ? AND community_id = (SELECT id FROM communities ORDER BY id LIMIT 1)",
-        (meter_id,)).fetchone()
+        "SELECT id, role FROM meters WHERE mpid = ? AND community_id = ?",
+        (meter_id, current_community_row_id(conn))).fetchone()
     if row is None:
         raise LiveSourceError(f"Messpunkt '{meter_id}' wurde nicht gefunden.")
     if row["role"] == METER_ROLE_GRID:
@@ -218,7 +220,9 @@ def _meter_row(conn: sqlite3.Connection, meter_id: str) -> sqlite3.Row:
 
 
 def _source_row(conn: sqlite3.Connection, source_id: int) -> sqlite3.Row:
-    row = conn.execute("SELECT * FROM live_sources WHERE id = ?", (source_id,)).fetchone()
+    row = conn.execute(
+        "SELECT s.* FROM live_sources s JOIN meters m ON m.id = s.meter_id WHERE s.id = ? AND m.community_id = ?",
+        (source_id, current_community_row_id(conn))).fetchone()
     if row is None:
         raise LiveSourceError("Die Live-Messquelle wurde nicht gefunden.")
     return row

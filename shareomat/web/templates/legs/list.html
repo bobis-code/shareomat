@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}LEGs{% endblock %}
+{% block heading %}LEGs dieser Installation{% endblock %}
+{% block content %}
+<div class="card">
+  <p class="ts">Jede LEG hat eine eigene Kennung, die Shareomat vergibt und nie wieder verwendet. Teilnehmer, Verträge,
+    Abrechnungen und Belege einer LEG sind von den anderen getrennt. Eine archivierte LEG behält alle Daten, ist aber
+    nicht mehr erreichbar.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Kennung</th><th>Name</th><th>CommunityID</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        {% for leg in all_legs %}
+        <tr>
+          <td style="font-family:monospace">{{ leg.key }}</td>
+          <td>{{ leg.name }}</td>
+          <td style="font-family:monospace">{{ leg.community_ref or '–' }}</td>
+          <td>{{ 'archiviert' if leg.archived else 'aktiv' }}</td>
+          <td>
+            <form method="post" style="display:inline" action="{{ url_for('legs', suffix='/' + leg.key + '/archive') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              {% if needs_password_confirm %}
+              <input type="password" name="confirm_password" placeholder="Ihr Passwort" autocomplete="current-password" required>
+              {% endif %}
+              <button type="submit" class="btn-small {{ 'btn-secondary' if leg.archived else 'btn-danger' }}">
+                {{ 'Zurückholen' if leg.archived else 'Archivieren' }}</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<div class="card">
+  <h2>Neue LEG anlegen</h2>
+  <form class="form-card" method="post" action="{{ url_for('legs', suffix='/new') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field">
+      <label for="leg_name">Name</label>
+      <input type="text" id="leg_name" name="name" required>
+    </div>
+    <div class="field">
+      <label for="leg_ref">CommunityID des Netzbetreibers</label>
+      <input type="text" id="leg_ref" name="community_ref">
+      <div class="field-hint">Kann auch später unter «Gemeinschaft» der neuen LEG erfasst werden.</div>
+    </div>
+    {% if needs_password_confirm %}
+    <div class="field">
+      <label for="leg_confirm">Ihr Shareomat-Passwort (zur Bestätigung)</label>
+      <input type="password" id="leg_confirm" name="confirm_password" autocomplete="current-password" required>
+    </div>
+    {% endif %}
+    <div class="actions-row"><button type="submit">LEG anlegen</button></div>
+  </form>
+</div>
+{% endblock %}

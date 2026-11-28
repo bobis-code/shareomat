@@ -3,9 +3,12 @@
 File: shareomat/security/permissions.py
 
 Purpose:
-    Role model and the central route -> permission map. Prepared for
-    several users and roles; for now there is one role, "admin", which
-    holds every permission.
+    Role model and the central route -> permission map (E3, step P8c).
+    The installation admin holds every permission in every LEG. Everyone
+    else has a role per LEG (user_leg_roles): «LEG-Verwaltung» (leg_admin),
+    «Abrechnung» (billing) or «Nur lesen» (read_only); permissions of the
+    whole installation (system, backups, credentials, LEGs, bank account)
+    belong to the installation admin only.
 
 Part of:
     Shareomat — Swiss LEG/ZEV Settlement Engine
@@ -35,11 +38,22 @@ PERMISSIONS = {
     "backup.manage": "Sicherungen erstellen und herunterladen",
     "raw_backup.configure": "Rohdatensicherung (Netzwerkspeicher) einstellen",
     "secrets.change": "Zugangsdaten (Token, Passwörter) ändern",
+    "legs.manage": "LEGs anlegen und archivieren",
     "account.self": "Eigenes Konto (Passwort, Geräte)",
 }
 
+# Permissions only the installation admin has (concept 11.3).
+INSTALLATION_PERMISSIONS = frozenset({
+    "system.configure", "backup.manage", "raw_backup.configure", "secrets.change", "legs.manage",
+    "payment_profile.change",
+})
+_LEG_BILLING = frozenset({"view", "account.self", "billing.approve", "invoice.manage", "payment.record",
+                          "payout.record"})
 ROLES = {
     "admin": ("Administrator", frozenset(PERMISSIONS)),
+    "leg_admin": ("LEG-Verwaltung", _LEG_BILLING | {"masterdata.edit", "contract.manage", "meterdata.import"}),
+    "billing": ("Abrechnung", _LEG_BILLING),
+    "read_only": ("Nur lesen", frozenset({"view", "account.self"})),
 }
 
 _POST_PERMISSIONS = {
@@ -66,6 +80,8 @@ def required_permission(method: str, route: str, segments: list[str]) -> str:
     """The permission an action needs. Unknown POST routes need the strongest one."""
     if route == "settings" and segments[:1] == ["backup"]:
         return "backup.manage"   # a backup holds all business data: never just "view"
+    if route == "legs" and method == "POST":
+        return "legs.manage"            # a whole LEG: password again, audit log
     if route == "connections" and (segments[:1] == ["credentials"] or segments[1:2] == ["secret"]):
         return "secrets.change"         # a password or the credentials file: password again, audit log
     if method != "POST":
@@ -86,8 +102,24 @@ def required_permission(method: str, route: str, segments: list[str]) -> str:
     return _POST_PERMISSIONS.get(route, "system.configure")
 
 
-def has_permission(principal: Principal | None, permission: str) -> bool:
+def has_permission(principal: Principal | None, permission: str, leg_id: int | None = None) -> bool:
+    """Whether `principal` may do `permission` in the LEG `leg_id` (None: the installation)."""
     if principal is None:
         return False
-    role = ROLES.get(principal.role)
+    if principal.is_installation_admin or principal.role == "admin":
+        return permission in ROLES["admin"][1]
+    if permission in INSTALLATION_PERMISSIONS:
+        return False
+    if permission == "account.self":
+        return True
+    role = ROLES.get(principal.leg_roles.get(leg_id, "")) if leg_id is not None else None
     return role is not None and permission in role[1]
+
+
+def visible_legs(principal: Principal | None, legs: list[dict]) -> list[dict]:
+    """The LEGs the principal may open (for the LEG selector)."""
+    if principal is None:
+        return []
+    if principal.is_installation_admin or principal.role == "admin":
+        return legs
+    return [leg for leg in legs if leg["id"] in principal.leg_roles]

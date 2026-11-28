@@ -50,10 +50,13 @@ from shareomat.database.auth import (
     throttled,
     verify_user_password,
 )
+from shareomat.database.auth import leg_roles
+from shareomat.database.community import current_community_row_id, list_legs
+from shareomat.database.sqlite import connect
 from shareomat.security.context import Principal, set_principal
 from shareomat.security.passwords import PasswordPolicyError
-from shareomat.security.permissions import PERMISSIONS, has_permission, required_permission
-from shareomat.web.navigation import url_for
+from shareomat.security.permissions import PERMISSIONS, has_permission, required_permission, visible_legs
+from shareomat.web.navigation import is_leg_route, url_for
 from shareomat.web.rendering import _env as jinja_env
 from shareomat.web.state import get_state
 
@@ -341,9 +344,21 @@ def gate(handler, method: str, path: str, ingress_path: str, route: str, segment
         return False
     principal = Principal(user_id=session.user.id, username=session.user.username,
                           display_name=session.user.display_name, role=session.user.role, session_id=session.id,
-                          csrf_token=session.csrf_token, auth_at=session.auth_at, remember=session.remember)
+                          csrf_token=session.csrf_token, auth_at=session.auth_at, remember=session.remember,
+                          is_installation_admin=session.user.is_installation_admin,
+                          leg_roles=leg_roles(db_path, session.user.id))
     permission = required_permission(method, route, segments)
-    if not has_permission(principal, permission):
+    leg_id = None
+    if is_leg_route(route or "dashboard"):
+        with connect(db_path) as conn:
+            leg_id = current_community_row_id(conn)
+        own_legs = visible_legs(principal, list_legs(db_path))
+        if (method == "GET" and not getattr(handler, "leg_from_address", False) and own_legs
+                and all(leg["id"] != leg_id for leg in own_legs)):
+            # No LEG in the address and the default one isn't theirs: open their first LEG.
+            handler._redirect(f"{ingress_path}/leg/{own_legs[0]['key']}{path}")
+            return False
+    if not has_permission(principal, permission, leg_id):
         message_page(handler, ingress_path, "Keine Berechtigung",
                      f"Für «{PERMISSIONS.get(permission, permission)}» fehlt die Berechtigung. "
                      "Bitte den Administrator kontaktieren.", status=403, link=("dashboard", "Zur Übersicht"))

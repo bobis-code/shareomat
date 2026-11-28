@@ -125,7 +125,7 @@ EXPECTED_MENU = [
     ]),
     ("billing", "Abrechnung", [("", [("billing", "Abrechnungen"), ("invoices", "Rechnungen")])]),
     ("documents", "Dokumente", [("", [("documents", "Meldungen & Mitteilungen"), ("email_templates", "E-Mail-Vorlagen")])]),
-    ("system", "System", [("", [("settings", "Einstellungen"), ("connections", "Verbindungen"), ("automation", "Automatisierung"),
+    ("system", "System", [("", [("settings", "Einstellungen"), ("connections", "Verbindungen"), ("legs", "LEGs"), ("automation", "Automatisierung"),
                                 ("external_data", "Externe Daten"), ("apps", "Apps & Integrationen")])]),
 ]
 

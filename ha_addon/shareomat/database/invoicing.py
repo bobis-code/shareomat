@@ -417,8 +417,16 @@ def _row_to_document(row) -> BillingDocument:
     )
 
 
+def _leg(conn) -> int:
+    """Internal id of the current LEG; -1 (matches nothing) on a fresh install."""
+    from shareomat.database.community import current_community_row_id
+    leg = current_community_row_id(conn)
+    return leg if leg is not None else -1
+
+
 def _load_document(conn, document_id: int) -> BillingDocument:
-    row = conn.execute(_DOC_SELECT + " WHERE d.id = ?", (document_id,)).fetchone()
+    """One document of the current LEG; a document of another LEG is "not found" (ADR-0012 pt. 1)."""
+    row = conn.execute(_DOC_SELECT + " WHERE d.id = ? AND br.community_id = ?", (document_id, _leg(conn))).fetchone()
     if row is None:
         raise InvoicingError(f"Beleg {document_id} wurde nicht gefunden.")
     doc = _row_to_document(row)
@@ -427,7 +435,9 @@ def _load_document(conn, document_id: int) -> BillingDocument:
 
 
 def _query_documents(conn, where: list[str], params: list) -> list[BillingDocument]:
-    sql = _DOC_SELECT + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY d.issue_date DESC, d.number DESC"
+    where = ["br.community_id = ?", *where]
+    params = [_leg(conn), *params]
+    sql = _DOC_SELECT + " WHERE " + " AND ".join(where) + " ORDER BY d.issue_date DESC, d.number DESC"
     docs = [_row_to_document(r) for r in conn.execute(sql, params).fetchall()]
     for doc in docs:
         _load_logs(conn, doc)

@@ -13,12 +13,17 @@ Part of:
 Notes:
     url_for() prepends the Home-Assistant Ingress path prefix
     (X-Ingress-Path header) when running behind Ingress, and is a no-op
-    prefix when running standalone — see web/server.py.
+    prefix when running standalone — see web/server.py. Pages of a LEG
+    also get the LEG of the request (/leg/<key>, shareomat.leg_context)
+    once the installation has more than one LEG; the pages of the whole
+    installation (INSTALLATION_ROUTES) never do.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+from shareomat.leg_context import leg_url_prefix
 
 # route name -> URL path (without the Ingress prefix, which url_for() adds).
 ROUTE_PATHS: dict[str, str] = {
@@ -52,6 +57,7 @@ ROUTE_PATHS: dict[str, str] = {
     "settings": "/settings",
     "external_data": "/external-data",
     "connections": "/connections",
+    "legs": "/legs",
     "apps": "/apps",
     "static": "/static",
     "banner": "/static/banner.png",
@@ -129,6 +135,7 @@ NAV_GROUPS: tuple[NavGroup, ...] = (
         ("", (
             ("settings", "Einstellungen"),
             ("connections", "Verbindungen"),
+            ("legs", "LEGs"),
             ("automation", "Automatisierung"),
             ("external_data", "Externe Daten"),
             ("apps", "Apps & Integrationen"),
@@ -155,10 +162,38 @@ def nav_group_for(route_name: str) -> NavGroup:
 PLACEHOLDER_ROUTES: set[str] = set()
 
 
+# Pages of the whole installation, never under /leg/<key> (concept 11.3).
+INSTALLATION_ROUTES = frozenset({
+    "login", "first_login", "logout", "account", "setup", "settings", "external_data", "connections", "legs", "apps",
+    "static", "banner",
+})
+
+
+def is_leg_route(route_name: str) -> bool:
+    return route_name not in INSTALLATION_ROUTES
+
+
+def nav_groups_for(installation_admin: bool) -> tuple[NavGroup, ...]:
+    """The menu a user sees: without installation admin rights, the pages of the
+    whole installation are left out (they would only answer «Keine Berechtigung»)."""
+    if installation_admin:
+        return NAV_GROUPS
+    groups = []
+    for group in NAV_GROUPS:
+        sections = tuple((title, tuple(item for item in items if is_leg_route(item[0])))
+                         for title, items in group.sections)
+        sections = tuple(section for section in sections if section[1])
+        if sections:
+            groups.append(NavGroup(group.key, group.label, group.short_label, group.icon, sections))
+    return tuple(groups)
+
+
 def url_for(ingress_path: str, route_name: str, *, suffix: str = "") -> str:
     """Build an absolute path for `route_name`, honoring the Home Assistant Ingress prefix.
 
     `suffix` appends extra path segments, e.g. url_for(p, "participants", suffix="/CH0001/edit").
+    Pages of a LEG get /leg/<key> in front when the installation has more than one LEG.
     """
     path = ROUTE_PATHS[route_name]
-    return f"{ingress_path}{path}{suffix}"
+    prefix = leg_url_prefix() if is_leg_route(route_name) else ""
+    return f"{ingress_path}{prefix}{path}{suffix}"

@@ -14,6 +14,19 @@
     </a>
     {% endfor %}
   </nav>
+  {% if legs %}
+  <nav class="topbar-legs" aria-label="LEG wählen">
+    <details>
+      <summary>{% for leg in legs %}{% if leg.key == current_leg_key %}{{ leg.name }}{% endif %}{% endfor %}</summary>
+      <ul>
+        {% for leg in legs %}
+        <li><a href="{{ ctx.ingress_path }}/leg/{{ leg.key }}{{ leg_switch_path }}"
+               {% if leg.key == current_leg_key %}aria-current="true"{% endif %}>{{ leg.name }}</a></li>
+        {% endfor %}
+      </ul>
+    </details>
+  </nav>
+  {% endif %}
   {% if current_user %}
   <div class="topbar-account">
     <a href="{{ url_for('account') }}" class="topbar-user{% if active_route == 'account' %} active{% endif %}"

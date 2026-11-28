@@ -24,6 +24,7 @@ def _let_through_gate(handler):
     handler._gate = lambda *args, **kwargs: True
     handler._check_recent_auth = lambda *args, **kwargs: None
     handler._serve_maintenance = lambda: False
+    handler._leg_scope = lambda: _Handler._leg_scope(handler)
     handler._do_get = lambda: _Handler._do_get(handler)
     handler._do_post = lambda: _Handler._do_post(handler)
 

@@ -28,7 +28,7 @@ import jinja2
 from shareomat.config import RuntimeConfig
 from shareomat.core.price_validation import PriceValidationError, finite_decimal
 from shareomat.security.context import current_principal
-from shareomat.web.navigation import NAV_GROUPS, PLACEHOLDER_ROUTES, nav_group_for
+from shareomat.web.navigation import PLACEHOLDER_ROUTES, NavGroup, nav_group_for, nav_groups_for
 from shareomat.web.navigation import url_for as _url_for
 from shareomat.web.state import get_state
 
@@ -160,14 +160,36 @@ def render_page(template_name: str, ctx: RequestContext, active_route: str, **ex
     def _url_for_bound(route_name: str, *, suffix: str = "") -> str:
         return _url_for(ctx.ingress_path, route_name, suffix=suffix)
 
+    legs, current_leg_key = [], ""
+    if ctx.db_path is not None:
+        try:
+            from shareomat.database.community import get_community_key, list_legs
+            from shareomat.security.permissions import visible_legs
+            legs = visible_legs(current_principal(), list_legs(ctx.db_path))
+            current_leg_key = get_community_key(ctx.db_path) or ""
+        except Exception:
+            legs = []
+    from shareomat.web.navigation import ROUTE_PATHS, is_leg_route
+    leg_switch_path = ROUTE_PATHS.get(active_route, "/") if is_leg_route(active_route) else "/"
+
+    principal = current_principal()
+    installation_admin = principal is None or principal.is_installation_admin or principal.role == "admin"
+    nav_groups = nav_groups_for(installation_admin)
+    nav_group = nav_group_for(active_route)
+    nav_group = next((g for g in nav_groups if g.key == nav_group.key),
+                     NavGroup(nav_group.key, nav_group.label, nav_group.short_label, nav_group.icon, ()))
+
     template = _env.get_template(template_name)
     context = dict(
         url_for=_url_for_bound,
-        nav_groups=NAV_GROUPS,
-        nav_group=nav_group_for(active_route),
+        nav_groups=nav_groups,
+        nav_group=nav_group,
         placeholder_routes=PLACEHOLDER_ROUTES,
         active_route=active_route,
         community_name=community_name,
+        legs=legs if len(legs) > 1 else [],
+        current_leg_key=current_leg_key,
+        leg_switch_path=leg_switch_path,
         flash_message=flash_message,
         flash_ok=flash_ok,
         warnings=snapshot.get("warnings", []),

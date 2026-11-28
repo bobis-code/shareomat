@@ -121,7 +121,8 @@ def _row_to_version(row: sqlite3.Row, community_id: str) -> ContractVersion:
 
 def _community_id(conn: sqlite3.Connection) -> str:
     """The CommunityID of the current LEG (shown on the version), "" if none."""
-    row = conn.execute("SELECT community_ref FROM communities ORDER BY id LIMIT 1").fetchone()
+    leg = current_community_row_id(conn)
+    row = conn.execute("SELECT community_ref FROM communities WHERE id = ?", (leg,)).fetchone() if leg else None
     return row["community_ref"] if row else ""
 
 
