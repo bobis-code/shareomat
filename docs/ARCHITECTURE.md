@@ -486,6 +486,7 @@ Konsequenzen. Aktuell:
 * ADR-0013 — Fehlende Viertelstunden und Freigabe mit Begründung.
 * ADR-0014 — Schema 19: Zuordnung mit Zeitraum, Preis nur aus dem Vertrag, selbstprüfende Migration.
 * ADR-0015 — metering.db, Freigabesperre mit Revisionszählern, Sicherung beider Dateien.
+* ADR-0016 — Verbindungen in der Weboberfläche, «Zugangsdaten sichern».
 
 Angenommene ADRs sind dauerhafte Leitplanken für künftige Änderungen, nicht
 nur historische Notizen — siehe `docs/decisions/README.md`, "Verbindlichkeit".

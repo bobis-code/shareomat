@@ -7,3 +7,5 @@ segno>=1.6
 argon2-cffi>=23.1
 # PDF attachments for e-mailed documents (needs the Pango libraries, see Dockerfile)
 weasyprint==70.0
+# «Zugangsdaten sichern»: AES-256-GCM (shareomat/credentials_file.py)
+cryptography>=42

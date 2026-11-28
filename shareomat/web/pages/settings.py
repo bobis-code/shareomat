@@ -163,11 +163,18 @@ def handle_get(ctx: RequestContext) -> str:
     )
 
 
+def _originals(ctx: RequestContext) -> list:
+    """Received Swisseldex originals without a verified copy on the network storage (concept 15.1)."""
+    from shareomat.core.collector.swisseldex_receiver import originals_without_verified_copy
+    return originals_without_verified_copy(ctx.runtime.paths.state / "swisseldex")
+
+
 def _create_backup(ctx: RequestContext) -> None:
     if ctx.runtime is None:
         raise FormError("Keine Laufzeitkonfiguration: Sicherungsordner unbekannt.")
     try:
-        info = create_backup(ctx.db_path, backup_dir(ctx.runtime), documents_dir=_documents_dir(ctx))
+        info = create_backup(ctx.db_path, backup_dir(ctx.runtime), documents_dir=_documents_dir(ctx),
+                             originals=_originals(ctx))
     except BackupError as exc:
         raise FormError(f"Sicherung nicht erstellt: {exc}")
     except OSError as exc:

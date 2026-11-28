@@ -27,7 +27,15 @@ SCOPE_RETIRED = "retired"
 SCOPE_SECRET = "secret"
 
 # Write-once backup of the Swisseldex originals (ADR-0010): one network storage per installation.
-INSTALLATION_KEYS = frozenset({"raw_backup_mode", "raw_backup_mount", "raw_backup_subdir"})
+# Connections set up in the web UI (shareomat.database.connection_settings, P7): SMTP and MQTT per
+# installation, the Swisseldex account per LEG (E4).
+_CONNECTION_FIELDS = {
+    "smtp": ("enabled", "host", "port", "security", "username", "from_address", "from_name"),
+    "mqtt": ("enabled", "broker", "port", "username", "topic_prefix", "tls_enabled"),
+    "swisseldex": ("enabled", "host", "port", "username"),
+}
+INSTALLATION_KEYS = frozenset({"raw_backup_mode", "raw_backup_mount", "raw_backup_subdir"}
+                              | {f"connection.{s}.{n}" for s in ("smtp", "mqtt") for n in _CONNECTION_FIELDS[s]})
 
 _COMMUNITY_FIXED_KEYS = frozenset({
     # OperationSettings of the LEG: automation switches (E8) and the HT/NT window.
@@ -41,6 +49,7 @@ _COMMUNITY_FIXED_KEYS = frozenset({
     "invoice_payment_profile", "invoice_payment_profile_confirmed",
     # Swisseldex schedule (one account per LEG, E4) and the municipality for ElCom tariffs.
     "swisseldex_auto_sync", "swisseldex_sync_interval_hours", "municipality_bfs_number",
+    *(f"connection.swisseldex.{n}" for n in _CONNECTION_FIELDS["swisseldex"]),
 })
 
 # Settings of the CSV path, removed in 0.6.34 (ADR-0012 pt. 8): not taken over by the migration.

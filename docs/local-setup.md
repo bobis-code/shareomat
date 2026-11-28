@@ -109,6 +109,19 @@ Sowohl im Docker- als auch im nativen Weg bleiben `data/` und `config/` im
 Projektordner erhalten — ein Neustart (Container neu bauen, oder `python
 main.py` erneut aufrufen) verliert keine Daten.
 
+## Verbindungen und Zugangsdaten
+
+Unter **System → Verbindungen** lassen sich E-Mail-Versand (SMTP), Swisseldex und MQTT in der
+Weboberfläche einrichten (ADR-0016). Was in `config/leg_config.yaml` eingeschaltet ist oder einen
+Benutzer nennt, hat Vorrang und wird dort nur angezeigt. Passwörter stehen im Geheimnisspeicher
+`data/secrets.json`, nie in der Datenbank. SMTP gilt sofort, Swisseldex und MQTT nach einem
+Neustart.
+
+**Zugangsdaten sichern** legt die dort hinterlegten Passwörter als eine Datei, verschlüsselt mit
+einer Passphrase, in den Sicherungsordner (`shareomat-zugangsdaten-<Zeit>.json`). Auf einem neuen
+Rechner: Datei in den Sicherungsordner legen, auf derselben Seite auswählen und mit der Passphrase
+übernehmen.
+
 ## SDAT-Dateien aus einem Ordner einlesen
 
 Die Originale des Netzbetreibers lassen sich aus einem Ordner einlesen, zum Beispiel aus der
@@ -148,7 +161,10 @@ Was dabei geschieht:
   Schlägt etwas fehl, bricht die Wiederherstellung ab und **ändert nichts**.
 * Was bisher im Datenordner lag, wandert unverändert nach `vor-wiederherstellung-<Zeit>/`:
   die Datenbank, `metering.db`, die Dokumente, `live.db` und `coordinator.db`. Eine Sicherung ab
-  0.6.37 enthält `metering.db` und wird ohne sie abgewiesen. Es wird nichts gelöscht und
+  0.6.37 enthält `metering.db` und wird ohne sie abgewiesen.
+* Swisseldex-Originale ohne geprüfte Kopie in der Rohdatenablage (ab 0.6.38 in jeder Sicherung)
+  landen in `originale-aus-sicherung-<Zeit>/` neben der Datenbank. Sie sind Beleg; die Werte stehen
+  in `metering.db`. Bei Bedarf liest `python -m shareomat.import_sdat` sie ein. Es wird nichts gelöscht und
   nichts überschrieben. `live.db` und `coordinator.db` entstehen beim Start neu.
 * Alle Login-Sitzungen der wiederhergestellten Datenbank sind beendet; man meldet sich neu an.
   Die Wiederherstellung steht im Audit-Protokoll.

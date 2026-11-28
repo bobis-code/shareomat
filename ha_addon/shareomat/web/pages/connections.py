@@ -1,0 +1,228 @@
+# -*- coding: utf-8 -*-
+"""
+File: shareomat/web/pages/connections.py
+
+Purpose:
+    "Verbindungen" (System): set up the outgoing mailbox (SMTP), the
+    Swisseldex mailbox and the MQTT broker in the web UI, and «Zugangsdaten
+    sichern» (step P7, concept 14.6).
+
+Part of:
+    Shareomat — Swiss LEG/ZEV Settlement Engine
+
+Notes:
+    Routes (relative to /connections):
+        GET  /                               the page
+        POST /<section>                      save settings (smtp | swisseldex | mqtt)
+        POST /<section>/secret               set or delete the password (password again, audit)
+        POST /credentials/export             write an encrypted credentials file to the backup folder
+        POST /credentials/import             restore one from the backup folder (passphrase)
+        GET  /credentials/<file>             download it (server.py, password again)
+
+    A section set by the add-on options or the configuration file is shown
+    with its origin and can't be changed here. Passwords are never shown;
+    every change of one needs the password again and is audited without the
+    value (secrets.change). SMTP applies at once; Swisseldex and MQTT after a
+    restart.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+
+from shareomat.config import SMTP_SECURITY_MODES
+from shareomat.credentials_file import FILE_NAME, MIN_PASSPHRASE, CredentialsFileError, file_name, open_sealed, seal
+from shareomat.database.audit import log_event
+from shareomat.database.backup import backup_dir
+from shareomat.database.connection_settings import (
+    RESTART_NEEDED,
+    SECTIONS,
+    ConnectionSettingsError,
+    delete_secret,
+    effective_runtime,
+    save_section,
+    secret_is_set,
+    section_from_options,
+    set_secret,
+    stored_section,
+)
+from shareomat.secret_store import SecretStore, SecretStoreError, store_path
+from shareomat.web.rendering import FormError, RequestContext, form_bool, render_page
+from shareomat.web.state import get_state
+
+_TITLES = {"smtp": "E-Mail-Versand (SMTP)", "swisseldex": "Swisseldex (Messdaten des Netzbetreibers)",
+           "mqtt": "MQTT (Home Assistant, Emsomat)"}
+_SECRET_SOURCE_TEXT = {
+    "store": "hinterlegt (hier eingegeben)",
+    "secrets_file": "hinterlegt (aus der Add-on-Option bzw. Geheimnisdatei, hier nicht änderbar)",
+    "environment": "hinterlegt (aus der Umgebungsvariable, hier nicht änderbar)",
+}
+
+
+# ── Private helpers ──────────────────────────────────────────────────────────
+
+
+def _section_view(ctx: RequestContext, section: str) -> dict:
+    runtime = get_state().runtime
+    from_options = runtime is not None and section_from_options(runtime, section)
+    stored = stored_section(ctx.db_path, section)
+    current = getattr(runtime, section) if runtime is not None else SECTIONS[section][0]()
+    values = {name: getattr(current, name) for name in SECTIONS[section][1]}
+    secret_set, source = secret_is_set(ctx.db_path, section)
+    return {
+        "name": section, "title": _TITLES[section], "from_options": from_options, "stored": stored is not None,
+        "values": values, "restart": section in RESTART_NEEDED,
+        "secret_status": _SECRET_SOURCE_TEXT.get(source, "nicht hinterlegt"), "secret_set": secret_set,
+        "secret_changeable": not from_options and source in ("", "store"),
+    }
+
+
+def _values_from_form(ctx: RequestContext, section: str) -> dict:
+    names = SECTIONS[section][1]
+    values: dict = {"enabled": form_bool(ctx, "enabled")}
+    raw_port = (ctx.form.get("port") or "").strip()
+    if not raw_port.isdigit():
+        raise FormError("Der Port muss eine Zahl sein.")
+    values["port"] = int(raw_port)
+    for name in names:
+        if name in ("enabled", "port"):
+            continue
+        if name == "tls_enabled":
+            values[name] = form_bool(ctx, name)
+        else:
+            values[name] = (ctx.form.get(name) or "").strip()
+    return values
+
+
+def _refresh_runtime(ctx: RequestContext) -> None:
+    """Make the web UI values effective for the running program (SMTP at once)."""
+    state = get_state()
+    if state.runtime is not None:
+        state.register_runtime(effective_runtime(ctx.db_path, state.runtime))
+
+
+def _credential_files(ctx: RequestContext) -> list[str]:
+    if ctx.runtime is None:
+        return []
+    folder = backup_dir(ctx.runtime)
+    if not folder.is_dir():
+        return []
+    return sorted((p.name for p in folder.iterdir() if FILE_NAME.match(p.name) and p.is_file()), reverse=True)
+
+
+def _save_settings(ctx: RequestContext, section: str) -> None:
+    runtime = get_state().runtime
+    if runtime is not None and section_from_options(runtime, section):
+        raise FormError("Diese Verbindung kommt aus der Add-on-Option bzw. Konfigurationsdatei und lässt sich "
+                        "hier nicht ändern.")
+    try:
+        save_section(ctx.db_path, section, _values_from_form(ctx, section))
+    except ConnectionSettingsError as exc:
+        raise FormError(str(exc))
+    log_event(ctx.db_path, "connection", section, "changed", f"{_TITLES[section]} gespeichert")
+    _refresh_runtime(ctx)
+    note = " Wirkt nach einem Neustart von Shareomat." if section in RESTART_NEEDED else " Wirkt sofort."
+    get_state().set_flash(f"{_TITLES[section]} gespeichert.{note}", ok=True)
+
+
+def _save_secret(ctx: RequestContext, section: str) -> None:
+    view = _section_view(ctx, section)
+    if not view["secret_changeable"]:
+        raise FormError("Dieses Passwort kommt aus der Add-on-Option bzw. Umgebung und lässt sich hier nicht ändern.")
+    key = SECTIONS[section][2]
+    try:
+        if ctx.form.get("delete") == "1":
+            if delete_secret(ctx.db_path, section):
+                log_event(ctx.db_path, "secrets", key, "deleted", f"Passwort {_TITLES[section]} gelöscht")
+            get_state().set_flash("Passwort gelöscht.", ok=True)
+        else:
+            value = (ctx.form.get("secret") or "").strip()
+            if not value:
+                raise FormError("Bitte das neue Passwort eingeben.")
+            set_secret(ctx.db_path, section, value)
+            log_event(ctx.db_path, "secrets", key, "changed", f"Passwort {_TITLES[section]} neu hinterlegt")
+            get_state().set_flash("Passwort hinterlegt.", ok=True)
+    except ConnectionSettingsError as exc:
+        raise FormError(f"Passwort nicht gespeichert: {exc}")
+    _refresh_runtime(ctx)
+
+
+def _export_credentials(ctx: RequestContext) -> None:
+    if ctx.runtime is None:
+        raise FormError("Keine Laufzeitkonfiguration: Sicherungsordner unbekannt.")
+    passphrase = ctx.form.get("passphrase") or ""
+    if passphrase != (ctx.form.get("passphrase_repeat") or ""):
+        raise FormError("Die beiden Passphrasen stimmen nicht überein.")
+    try:
+        values = SecretStore(store_path(ctx.db_path)).items()
+    except SecretStoreError as exc:
+        raise FormError(f"Geheimnisspeicher nicht lesbar: {exc}")
+    if not values:
+        raise FormError("Hier sind keine Zugangsdaten hinterlegt; Werte aus der Add-on-Option bzw. Umgebung sind "
+                        "dort gesichert.")
+    try:
+        content = seal(values, passphrase)
+    except CredentialsFileError as exc:
+        raise FormError(str(exc))
+    folder = backup_dir(ctx.runtime)
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / file_name(datetime.now(timezone.utc))
+    if target.exists():
+        raise FormError("Eine Datei mit diesem Zeitstempel besteht bereits. Bitte kurz warten.")
+    with target.open("xb") as handle:
+        handle.write(content)
+    log_event(ctx.db_path, "secrets", target.name, "exported", f"{len(values)} Zugangsdaten verschlüsselt gesichert")
+    get_state().set_flash(f"Zugangsdaten verschlüsselt gesichert: {target.name} (im Sicherungsordner).", ok=True)
+
+
+def _import_credentials(ctx: RequestContext) -> None:
+    name = (ctx.form.get("file") or "").strip()
+    if not FILE_NAME.match(name) or name not in _credential_files(ctx):
+        raise FormError("Bitte eine Zugangsdaten-Datei aus dem Sicherungsordner wählen.")
+    path = backup_dir(ctx.runtime) / name
+    try:
+        values = open_sealed(path.read_bytes(), ctx.form.get("passphrase") or "")
+        keys = SecretStore(store_path(ctx.db_path)).set_many(values)
+    except (CredentialsFileError, SecretStoreError, OSError) as exc:
+        raise FormError(f"Zugangsdaten nicht übernommen: {exc}")
+    log_event(ctx.db_path, "secrets", name, "imported", f"{len(keys)} Zugangsdaten übernommen")
+    _refresh_runtime(ctx)
+    get_state().set_flash(f"{len(keys)} Zugangsdaten übernommen. Swisseldex und MQTT nach einem Neustart.", ok=True)
+
+
+# ── Public functions ─────────────────────────────────────────────────────────
+
+
+def credentials_file_path(ctx_runtime, name: str) -> Path | None:
+    """The credentials file `name` in the backup folder, or None (only generated names)."""
+    if ctx_runtime is None or not FILE_NAME.match(name or ""):
+        return None
+    path = backup_dir(ctx_runtime) / name
+    return path if path.is_file() and not path.is_symlink() else None
+
+
+def handle_get(ctx: RequestContext) -> str:
+    return render_page(
+        "connections/edit.html", ctx, "connections",
+        sections=[_section_view(ctx, s) for s in SECTIONS], smtp_security_modes=SMTP_SECURITY_MODES,
+        credential_files=_credential_files(ctx), min_passphrase=MIN_PASSPHRASE,
+    )
+
+
+def handle_post(ctx: RequestContext) -> str | None:
+    segments = ctx.segments
+    if segments == ["credentials", "export"]:
+        _export_credentials(ctx)
+        return None
+    if segments == ["credentials", "import"]:
+        _import_credentials(ctx)
+        return None
+    if len(segments) == 1 and segments[0] in SECTIONS:
+        _save_settings(ctx, segments[0])
+        return None
+    if len(segments) == 2 and segments[0] in SECTIONS and segments[1] == "secret":
+        _save_secret(ctx, segments[0])
+        return None
+    raise FormError("Unbekannte Aktion.")
+

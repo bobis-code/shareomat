@@ -98,6 +98,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0015](ADR-0015-metering-db-und-freigabesperre.md) —
   Messdaten in metering.db (Schema 20), Freigabesperre mit Revisionszählern, Sicherung beider
   Dateien, Ordnerimport
+* [ADR-0016](ADR-0016-verbindungen-und-zugangsdaten-sichern.md) —
+  Verbindungen (SMTP, Swisseldex, MQTT) in der Weboberfläche, Rangfolge der Quellen,
+  «Zugangsdaten sichern» verschlüsselt mit Passphrase
 
 ## Verbindlichkeit
 

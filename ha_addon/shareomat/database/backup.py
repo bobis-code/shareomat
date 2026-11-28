@@ -20,8 +20,10 @@ Notes:
       before it gets its final name. Anything that fails leaves no file
       behind (fail closed).
     * Never contains add-on options or credentials: only shareomat.db,
-      metering.db (the SDAT data since schema 20), the declaration documents
-      and a manifest with SHA-256 per file.
+      metering.db (the SDAT data since schema 20), the declaration documents,
+      the received originals without a verified copy on the network storage
+      (concept 15.1: the only copy of original data is never left out) and a
+      manifest with SHA-256 per file.
     * shareomat.db is copied first, metering.db after it: metering.db only
       grows, so the later copy holds everything the earlier one refers to
       (concept 15.2). Every source file of a released run must be in the
@@ -62,6 +64,9 @@ _DB_ENTRY = "shareomat.db"
 _METERING_ENTRY = "metering.db"
 _METERING_FROM_SCHEMA = 20     # since this schema the SDAT data are only in metering.db
 _DOCUMENTS_ENTRY = "documents/beitritte/"
+_ORIGINALS_ENTRY = "originals/"
+_ORIGINAL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}$")
+RESTORED_ORIGINALS_DIRNAME = "originale-aus-sicherung"
 _MANIFEST_ENTRY = "manifest.json"
 _LOCK = threading.Lock()   # one backup at a time: same-second names can never overwrite each other
 
@@ -166,6 +171,8 @@ def _allowed_entry(path) -> bool:
         return False
     if path in (_DB_ENTRY, _METERING_ENTRY):
         return True
+    if path.startswith(_ORIGINALS_ENTRY):
+        return bool(_ORIGINAL_NAME.match(path[len(_ORIGINALS_ENTRY):]))
     return path.startswith(_DOCUMENTS_ENTRY) and bool(_DOCUMENT_NAME.match(path[len(_DOCUMENTS_ENTRY):]))
 
 
@@ -332,6 +339,7 @@ def _move_aside(db_path: Path, stamp: str) -> Path | None:
 
 def create_backup(
     db_path: Path, target_dir: Path, *, documents_dir: Path | None = None, now: datetime | None = None,
+    originals: list[Path] | None = None,
 ) -> BackupInfo:
     """Write one verified backup ZIP into target_dir and return it. Raises BackupError; leaves nothing half-written."""
     db_path = Path(db_path)
@@ -341,10 +349,11 @@ def create_backup(
     name = f"shareomat-sicherung-{created.strftime('%Y%m%dT%H%M%SZ')}.zip"
     target_dir = Path(target_dir)
     with _LOCK:
-        return _create_locked(db_path, target_dir, name, created, documents_dir)
+        return _create_locked(db_path, target_dir, name, created, documents_dir, originals or [])
 
 
-def _create_locked(db_path: Path, target_dir: Path, name: str, created: datetime, documents_dir) -> BackupInfo:
+def _create_locked(db_path: Path, target_dir: Path, name: str, created: datetime, documents_dir,
+                   originals: list[Path]) -> BackupInfo:
     target_dir.mkdir(parents=True, exist_ok=True)
     final = target_dir / name
     if final.exists():
@@ -368,6 +377,16 @@ def _create_locked(db_path: Path, target_dir: Path, name: str, created: datetime
         for document in documents:
             files.append({"path": _DOCUMENTS_ENTRY + document.name, "size": document.stat().st_size,
                           "sha256": _sha256(document)})
+        kept_originals: list[tuple[Path, str]] = []
+        for original in originals:
+            if not original.is_file() or original.is_symlink():
+                raise BackupError(f"Das Original {original.name!r} ohne geprüfte Kopie lässt sich nicht lesen; "
+                                  "keine Sicherung geschrieben.")
+            digest = _sha256(original)
+            # The name as received when it is a plain one, else its SHA-256 (the file is never left out).
+            entry = _ORIGINALS_ENTRY + (original.name if _ORIGINAL_NAME.match(original.name) else f"{digest}.bin")
+            kept_originals.append((original, entry))
+            files.append({"path": entry, "size": original.stat().st_size, "sha256": digest})
         manifest = {
             "format": BACKUP_FORMAT,
             "created_at": created.isoformat(),
@@ -382,6 +401,8 @@ def _create_locked(db_path: Path, target_dir: Path, name: str, created: datetime
                 archive.write(work_dir / _METERING_ENTRY, _METERING_ENTRY)
             for document in documents:
                 archive.write(document, _DOCUMENTS_ENTRY + document.name)
+            for original, entry in kept_originals:
+                archive.write(original, entry)
             archive.writestr(_MANIFEST_ENTRY, json.dumps(manifest, ensure_ascii=False, indent=2))
         _verify_zip(part, manifest)
         _probe_restore(part, work_dir)
@@ -469,7 +490,7 @@ def restore_backup(zip_path: Path, db_path: Path, *, now: datetime | None = None
             if metering_integrity != "ok":
                 raise RestoreError(f"Die gesicherten Messdaten (metering.db) sind nicht in Ordnung ({metering_integrity}).")
         revoked = _after_restore(restored, zip_path.name, manifest)
-        documents = sum(1 for item in manifest["files"] if item["path"] not in (_DB_ENTRY, _METERING_ENTRY))
+        documents = sum(1 for item in manifest["files"] if item["path"].startswith(_DOCUMENTS_ENTRY))
 
         moved_aside = _move_aside(db_path, stamp)
         try:
@@ -478,6 +499,10 @@ def restore_backup(zip_path: Path, db_path: Path, *, now: datetime | None = None
                 os.replace(restored_metering, metering_db_path(db_path))
             if (work_dir / "documents").exists():
                 os.replace(work_dir / "documents", db_path.parent / "documents")
+            if (work_dir / "originals").exists():
+                # Evidence only (the values are in metering.db); kept apart, readable with
+                # python -m shareomat.import_sdat if ever needed.
+                os.replace(work_dir / "originals", db_path.parent / f"{RESTORED_ORIGINALS_DIRNAME}-{stamp}")
         except OSError as exc:
             if moved_aside is not None:
                 for item in list(moved_aside.iterdir()):

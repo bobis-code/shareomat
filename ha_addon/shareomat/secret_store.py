@@ -40,7 +40,10 @@ logger = logging.getLogger(__name__)
 
 STORE_FILENAME = "secrets.json"
 ENTSOE_API_TOKEN = "entsoe.api_token"
-KNOWN_SECRETS = (ENTSOE_API_TOKEN,)
+SMTP_PASSWORD = "smtp.password"
+SWISSELDEX_PASSWORD = "swisseldex.password"
+MQTT_PASSWORD = "mqtt.password"
+KNOWN_SECRETS = (ENTSOE_API_TOKEN, SMTP_PASSWORD, SWISSELDEX_PASSWORD, MQTT_PASSWORD)
 
 SOURCE_STORE = "store"        # set in the web UI; the other sources: shareomat.config.SECRET_SOURCE_*
 
@@ -133,6 +136,23 @@ class SecretStore:
             data[key] = value
             _write(self.path, data)
         logger.info("Secret %s stored in %s", key, self.path)
+
+    def items(self) -> dict[str, str]:
+        """Every stored secret, for «Zugangsdaten sichern» only (shareomat.credentials_file)."""
+        with _lock:
+            return dict(_read(self.path))
+
+    def set_many(self, values: dict[str, str]) -> list[str]:
+        """Store several known secrets at once (restoring «Zugangsdaten sichern»); returns the keys set."""
+        unknown = sorted(k for k in values if k not in KNOWN_SECRETS)
+        if unknown:
+            raise SecretStoreError(f"Unbekannte Schlüssel: {', '.join(unknown)}")
+        with _lock:
+            data = _read(self.path)
+            data.update({k: v.strip() for k, v in values.items() if v.strip()})
+            _write(self.path, data)
+        logger.info("Secrets %s stored in %s", ", ".join(sorted(values)), self.path)
+        return sorted(values)
 
     def delete(self, key: str) -> bool:
         with _lock:

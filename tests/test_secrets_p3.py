@@ -133,7 +133,7 @@ def test_store_roundtrip_and_only_known_keys(tmp_path):
     if os.name == "posix":
         assert (store.path.stat().st_mode & 0o777) == 0o600
     with pytest.raises(SecretStoreError, match="Unbekannter Schlüssel"):
-        store.set("smtp.password", "x")
+        store.set("smtp.server", "x")
     assert store.delete(ENTSOE_API_TOKEN) and not store.delete(ENTSOE_API_TOKEN)
     assert [p.name for p in tmp_path.iterdir()] == ["secrets.json"]          # no temp file left
 

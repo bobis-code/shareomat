@@ -49,6 +49,7 @@ from shareomat.web.pages import (
     billing,
     checklist,
     community,
+    connections,
     contract,
     dashboard,
     documents,
@@ -123,6 +124,7 @@ _PAGE_MODULES = {
     "automation": automation,
     "live_energy": _load_live_energy_page(),
     "settings": settings_page,
+    "connections": connections,
     "external_data": external_data,
     "apps": apps,
 }
@@ -285,6 +287,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if len(segments) == 3 and segments[0] == "settings" and segments[1] == "backup":
             self._serve_backup(segments[2], ingress_path)
+            return
+        if len(segments) == 3 and segments[0] == "connections" and segments[1] == "credentials":
+            self._serve_credentials_file(segments[2], ingress_path)
             return
         if len(segments) == 3 and segments[0] == "invoices" and segments[2] == "pdf":
             self._serve_invoice_pdf(segments[1:], _flatten_qs(parsed.query), ingress_path)
@@ -478,6 +483,32 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         with info.path.open("rb") as handle:
             shutil.copyfileobj(handle, self.wfile, length=1024 * 1024)
+
+    def _serve_credentials_file(self, name: str, ingress_path: str) -> None:
+        """Download an encrypted credentials file: only generated names, only after a recent password entry."""
+        from shareomat.database.audit import log_event
+
+        state = get_state()
+        principal = current_principal()
+        if principal is None or login.recent_auth_required(principal):
+            state.set_flash("Zum Herunterladen bitte zuerst Ihr Passwort bestätigen (eine Aktion auf der Seite).",
+                            ok=False)
+            self._redirect(url_for(ingress_path, "connections"))
+            return
+        path = connections.credentials_file_path(state.runtime, name)
+        if path is None:
+            self.send_response(404)
+            self.end_headers()
+            return
+        log_event(state.db_path, "secrets", name, "downloaded", "verschlüsselte Zugangsdaten-Datei")
+        data = path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
 
     # ── Document PDFs (the attachment of an e-mail, or the PDF test) ───
 

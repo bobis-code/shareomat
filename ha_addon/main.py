@@ -778,8 +778,12 @@ def _start_and_serve(shutdown: _ShutdownSequence) -> None:
 
     runtime.paths.state.mkdir(parents=True, exist_ok=True)
     # Secrets from the secrets file or the environment win over the web UI store (ADR-0012 pt. 10).
-    register_fixed_secrets({ENTSOE_API_TOKEN: (runtime.entsoe.api_token,
-                                               runtime.secret_sources.get(ENTSOE_API_TOKEN, ""))})
+    register_fixed_secrets({
+        ENTSOE_API_TOKEN: (runtime.entsoe.api_token, runtime.secret_sources.get(ENTSOE_API_TOKEN, "")),
+        # Passwords of the connections the options/configuration file set; the web UI shows their origin.
+        **{f"{section}.password": (getattr(runtime, section).password, runtime.secret_sources.get(f"{section}.password", ""))
+           for section in ("smtp", "swisseldex", "mqtt") if section in runtime.provided_sections},
+    })
 
     db_path = resolve_db_path()
     maintenance = _open_database(db_path)
@@ -801,6 +805,9 @@ def _start_and_serve(shutdown: _ShutdownSequence) -> None:
         return
 
     reference_warning = _reference_warning(db_path)
+    # Connections set up in the web UI, where the add-on options / configuration file leave them open (P7).
+    from shareomat.database.connection_settings import effective_runtime
+    runtime = effective_runtime(db_path, runtime)
 
     mqtt_client = setup_mqtt(runtime.mqtt)
     if mqtt_client is not None:

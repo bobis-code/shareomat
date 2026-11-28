@@ -306,6 +306,9 @@ class RuntimeConfig:
     entsoe: EntsoeConfig = field(default_factory=EntsoeConfig)
     # Where each secret that is set came from ("section.key" -> SECRET_SOURCE_*); names only, no values.
     secret_sources: dict[str, str] = field(default_factory=dict)
+    # Connection sections (smtp, swisseldex, mqtt) the configuration file / add-on options really set:
+    # switched on or naming a user. The web UI may set the others (shareomat.database.connection_settings).
+    provided_sections: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -562,6 +565,16 @@ def _apply_secrets(raw: dict[str, Any], secrets_path: Path, environ: Mapping[str
     return sources
 
 
+def _provided_sections(raw: dict[str, Any]) -> frozenset[str]:
+    """Connection sections the file really sets: switched on or naming a user (the add-on writes every section)."""
+    provided = set()
+    for section in ("smtp", "swisseldex", "mqtt"):
+        values = raw.get(section)
+        if isinstance(values, dict) and (bool(values.get("enabled")) or str(values.get("username") or "").strip()):
+            provided.add(section)
+    return frozenset(provided)
+
+
 def load_runtime_config(config_path: Path, *, secrets_path: Path | None = None,
                         environ: Mapping[str, str] | None = None) -> RuntimeConfig:
     """Read the technical runtime configuration: file, then secrets file, then environment (ADR-0012 pt. 10).
@@ -588,6 +601,7 @@ def load_runtime_config(config_path: Path, *, secrets_path: Path | None = None,
         paperless_url=_parse_paperless(raw),
         entsoe=EntsoeConfig(api_token=str((raw.get("entsoe") or {}).get("api_token") or "").strip()),
         secret_sources=sources,
+        provided_sections=_provided_sections(raw),
     )
 
 

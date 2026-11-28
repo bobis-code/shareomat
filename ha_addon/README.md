@@ -124,6 +124,10 @@ add-on's own persistent `/data` (both survive add-on updates):
   checked with `PRAGMA integrity_check` before it is kept,
 * `metering.db` (since 0.6.37): the SDAT deliveries, copied right after `shareomat.db`; every
   source file of a released billing must be in it, otherwise no backup is written,
+* `originals/` (since 0.6.38): the received Swisseldex originals that have **no verified copy**
+  on the network storage (raw backup off, or not yet copied). The only copy of original data is
+  never left out. A restore puts them into `originale-aus-sicherung-<time>/` next to the
+  database (evidence only; the values are in `metering.db`),
 * `documents/beitritte/`: the uploaded signed declarations,
 * `manifest.json`: schema version and SHA-256 of every file (re-checked
   after writing).
@@ -191,6 +195,19 @@ change of data the billing depends on (or a new delivery) still stops it.
 
 SDAT files from a folder (for example the raw backup) can be read with
 `python -m shareomat.import_sdat <folder>` (standalone installation; the files are only read).
+
+### Connections in the web interface and «Zugangsdaten sichern» (0.6.38)
+
+**System → Verbindungen** sets up the outgoing mailbox (SMTP), the Swisseldex mailbox and the
+MQTT broker (ADR-0016). A connection that is switched on (or names a user) in the add-on options
+keeps coming from there and is only shown on the page; switch it off in the options to manage it in
+the web interface. SMTP applies at once, Swisseldex and MQTT after a restart. Passwords are only
+shown as «hinterlegt», changing one needs your password again, and they never go into the database
+or a backup.
+
+**Zugangsdaten sichern** writes the passwords entered there as one file encrypted with a passphrase
+(AES-256-GCM, key from the passphrase with scrypt) into `/share/shareomat/backups/`. On a new
+computer put the file into the backup folder and take it over on the same page with the passphrase.
 
 ### Automatic Swisseldex sync
 

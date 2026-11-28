@@ -51,6 +51,7 @@ ROUTE_PATHS: dict[str, str] = {
     "live_energy_diagnostics": "/live-energy/diagnostics",
     "settings": "/settings",
     "external_data": "/external-data",
+    "connections": "/connections",
     "apps": "/apps",
     "static": "/static",
     "banner": "/static/banner.png",
@@ -127,6 +128,7 @@ NAV_GROUPS: tuple[NavGroup, ...] = (
     NavGroup("system", "System", "System", "gear", (
         ("", (
             ("settings", "Einstellungen"),
+            ("connections", "Verbindungen"),
             ("automation", "Automatisierung"),
             ("external_data", "Externe Daten"),
             ("apps", "Apps & Integrationen"),

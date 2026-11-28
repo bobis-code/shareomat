@@ -12,7 +12,7 @@
     Assistant als Netzwerkspeicher mit Verwendung «Freigabe» eingebunden sind.
   </p>
   {% if raw_backup.mode != 'required' %}
-  <div class="notice-warn">Rohdatensicherung ist ausgeschaltet: Die Swisseldex-Originale liegen nur im lokalen Archiv.</div>
+  <div class="notice-warn">Rohdatensicherung ist ausgeschaltet: Die Swisseldex-Originale liegen nur im lokalen Archiv. Darum kommen sie in jede Sicherung, bis eine geprüfte Kopie auf dem Netzwerkspeicher besteht.</div>
   {% endif %}
   {% if raw_backup.target %}
   <p class="ts">Ziel: <span style="font-family:monospace">{{ raw_backup.target }}/JJJJ-MM/</span>

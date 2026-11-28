@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}Verbindungen{% endblock %}
+{% block heading %}Verbindungen{% endblock %}
+{% block content %}
+
+<div class="card">
+  <p class="ts">Hier lassen sich die Verbindungen einrichten, die nicht schon über die Add-on-Optionen bzw. die
+    Konfigurationsdatei eingestellt sind. Eine dort eingeschaltete Verbindung hat Vorrang und wird hier nur
+    angezeigt. Passwörter werden nie angezeigt, stehen nicht in der Datenbank und nicht in der Sicherung.</p>
+</div>
+
+{% for s in sections %}
+<div class="card">
+  <h2>{{ s.title }}</h2>
+  {% if s.from_options %}
+  <p class="ts">Aus der Add-on-Option bzw. Konfigurationsdatei, hier nicht änderbar.</p>
+  <table>
+    {% for name, value in s["values"].items() %}
+    <tr><th>{{ name }}</th><td>{{ 'ein' if value is sameas true else ('aus' if value is sameas false else value) }}</td></tr>
+    {% endfor %}
+    <tr><th>Passwort</th><td>{{ s.secret_status }}</td></tr>
+  </table>
+  {% else %}
+  <form class="form-card" method="post" action="{{ url_for('connections', suffix='/' + s.name) }}" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field checkbox-row">
+      <input type="checkbox" id="{{ s.name }}_enabled" name="enabled" {{ 'checked' if s["values"].enabled }}>
+      <label for="{{ s.name }}_enabled" style="margin:0">Eingeschaltet</label>
+    </div>
+    {% set host_field = 'broker' if s.name == 'mqtt' else 'host' %}
+    <div class="field">
+      <label for="{{ s.name }}_host">Server</label>
+      <input type="text" id="{{ s.name }}_host" name="{{ host_field }}" value="{{ s['values'][host_field] }}">
+    </div>
+    <div class="field">
+      <label for="{{ s.name }}_port">Port</label>
+      <input type="text" id="{{ s.name }}_port" name="port" inputmode="numeric" value="{{ s['values'].port }}">
+    </div>
+    <div class="field">
+      <label for="{{ s.name }}_username">Benutzername</label>
+      <input type="text" id="{{ s.name }}_username" name="username" value="{{ s['values'].username }}">
+    </div>
+    {% if s.name == 'smtp' %}
+    <div class="field">
+      <label for="smtp_security">Verschlüsselung</label>
+      <select id="smtp_security" name="security">
+        {% for mode in smtp_security_modes %}<option value="{{ mode }}" {{ 'selected' if s['values'].security == mode }}>{{ mode }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="smtp_from_address">Absenderadresse</label>
+      <input type="email" id="smtp_from_address" name="from_address" value="{{ s['values'].from_address }}">
+    </div>
+    <div class="field">
+      <label for="smtp_from_name">Absendername</label>
+      <input type="text" id="smtp_from_name" name="from_name" value="{{ s['values'].from_name }}">
+    </div>
+    {% endif %}
+    {% if s.name == 'mqtt' %}
+    <div class="field">
+      <label for="mqtt_topic_prefix">Themen-Präfix</label>
+      <input type="text" id="mqtt_topic_prefix" name="topic_prefix" value="{{ s['values'].topic_prefix }}">
+    </div>
+    <div class="field checkbox-row">
+      <input type="checkbox" id="mqtt_tls" name="tls_enabled" {{ 'checked' if s['values'].tls_enabled }}>
+      <label for="mqtt_tls" style="margin:0">TLS</label>
+    </div>
+    {% endif %}
+    <div class="actions-row"><button type="submit">Speichern</button></div>
+    <div class="field-hint">{{ 'Wirkt nach einem Neustart von Shareomat.' if s.restart else 'Wirkt sofort.' }}</div>
+  </form>
+  <h3>Passwort</h3>
+  <p>{% if s.secret_set %}<span class="ana-ok">✓</span>{% endif %} {{ s.secret_status }}</p>
+  {% if s.secret_changeable %}
+  <form class="form-card" method="post" action="{{ url_for('connections', suffix='/' + s.name + '/secret') }}" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field">
+      <label for="{{ s.name }}_secret">{{ 'Neues Passwort' if s.secret_set else 'Passwort' }}</label>
+      <input type="password" id="{{ s.name }}_secret" name="secret" autocomplete="new-password">
+    </div>
+    {% if needs_password_confirm %}
+    <div class="field">
+      <label for="{{ s.name }}_confirm">Ihr Shareomat-Passwort (zur Bestätigung)</label>
+      <input type="password" id="{{ s.name }}_confirm" name="confirm_password" autocomplete="current-password" required>
+    </div>
+    {% endif %}
+    <div class="actions-row">
+      <button type="submit">{{ 'Passwort ersetzen' if s.secret_set else 'Passwort hinterlegen' }}</button>
+      {% if s.secret_set %}<button type="submit" name="delete" value="1" class="btn-secondary">Passwort löschen</button>{% endif %}
+    </div>
+  </form>
+  {% endif %}
+  {% endif %}
+</div>
+{% endfor %}
+
+<div class="card">
+  <h2>Zugangsdaten sichern</h2>
+  <p class="ts">Die hier hinterlegten Zugangsdaten als eine Datei, verschlüsselt mit einer Passphrase (AES-256-GCM),
+    für den Umzug auf einen anderen Rechner. Sie liegt danach im Sicherungsordner. Ohne die Passphrase ist sie
+    nutzlos; die Passphrase speichert Shareomat nicht. Werte aus der Add-on-Option bzw. Umgebung sind dort gesichert.</p>
+  <form class="form-card" method="post" action="{{ url_for('connections', suffix='/credentials/export') }}" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field">
+      <label for="passphrase">Passphrase (mindestens {{ min_passphrase }} Zeichen)</label>
+      <input type="password" id="passphrase" name="passphrase" minlength="{{ min_passphrase }}" autocomplete="new-password" required>
+    </div>
+    <div class="field">
+      <label for="passphrase_repeat">Passphrase wiederholen</label>
+      <input type="password" id="passphrase_repeat" name="passphrase_repeat" autocomplete="new-password" required>
+    </div>
+    {% if needs_password_confirm %}
+    <div class="field">
+      <label for="export_confirm">Ihr Shareomat-Passwort (zur Bestätigung)</label>
+      <input type="password" id="export_confirm" name="confirm_password" autocomplete="current-password" required>
+    </div>
+    {% endif %}
+    <div class="actions-row"><button type="submit">Zugangsdaten verschlüsselt sichern</button></div>
+  </form>
+  {% if credential_files %}
+  <h3>Vorhandene Dateien im Sicherungsordner</h3>
+  <ul>
+    {% for name in credential_files %}
+    <li><a href="{{ url_for('connections', suffix='/credentials/' + name) }}">{{ name }}</a></li>
+    {% endfor %}
+  </ul>
+  <h3>Zugangsdaten zurückholen</h3>
+  <form class="form-card" method="post" action="{{ url_for('connections', suffix='/credentials/import') }}" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field">
+      <label for="credentials_file">Datei</label>
+      <select id="credentials_file" name="file">
+        {% for name in credential_files %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+      </select>
+      <div class="field-hint">Auf einem neuen Rechner die Datei zuerst in den Sicherungsordner legen.</div>
+    </div>
+    <div class="field">
+      <label for="import_passphrase">Passphrase</label>
+      <input type="password" id="import_passphrase" name="passphrase" autocomplete="off" required>
+    </div>
+    {% if needs_password_confirm %}
+    <div class="field">
+      <label for="import_confirm">Ihr Shareomat-Passwort (zur Bestätigung)</label>
+      <input type="password" id="import_confirm" name="confirm_password" autocomplete="current-password" required>
+    </div>
+    {% endif %}
+    <div class="actions-row"><button type="submit">Zugangsdaten übernehmen</button></div>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

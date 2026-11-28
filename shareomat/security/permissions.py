@@ -56,6 +56,7 @@ _POST_PERMISSIONS = {
     "settings": "system.configure",
     "automation": "system.configure",
     "external_data": "system.configure",
+    "connections": "system.configure",
     "setup": "system.configure",
     "account": "account.self",
 }
@@ -65,6 +66,8 @@ def required_permission(method: str, route: str, segments: list[str]) -> str:
     """The permission an action needs. Unknown POST routes need the strongest one."""
     if route == "settings" and segments[:1] == ["backup"]:
         return "backup.manage"   # a backup holds all business data: never just "view"
+    if route == "connections" and (segments[:1] == ["credentials"] or segments[1:2] == ["secret"]):
+        return "secrets.change"         # a password or the credentials file: password again, audit log
     if method != "POST":
         return "account.self" if route == "account" else "view"
     if route == "settings" and segments[:1] == ["raw_backup"]:

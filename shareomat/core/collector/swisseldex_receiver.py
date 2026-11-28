@@ -295,6 +295,26 @@ def _run_message(record: dict[str, Any]) -> str:
 # ── Public interface ──────────────────────────────────────────────────────────
 
 
+def originals_without_verified_copy(base_dir: Path) -> list[Path]:
+    """Received originals whose copy in the raw backup (ADR-0010) is not verified; they go into every backup.
+
+    Reads the state file only. Every file in the receive folder counts unless the state file says its
+    copy was verified; with a state file that can't be trusted, all of them count (never too few).
+    """
+    received = base_dir / "received"
+    if not received.is_dir():
+        return []
+    try:
+        state = _read_state(base_dir / "state.json")
+        verified = {str(f.get("stored_as", "")) for f in state["files"].values()
+                    if (f.get("raw_backup") or {}).get("status") == BACKUP_OK}
+    except SwisseldexStateError:
+        verified = set()
+    return sorted(item for item in received.iterdir()
+                  if item.is_file() and not item.is_symlink() and not item.name.startswith(".")
+                  and item.name not in verified)
+
+
 class SwisseldexReceiver:
     """The Swisseldex mailbox receiver: one worker thread, one session at a time.
 
