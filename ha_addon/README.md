@@ -107,6 +107,7 @@ add-on's own persistent `/data` (both survive add-on updates):
 
 /data/
 ├── shareomat.db       ← Gemeinschaft/Teilnehmer/Messpunkte/Vertrag/Abrechnung/Belege/Einstellungen
+├── metering.db        ← the grid operator's SDAT deliveries as received (since 0.6.37)
 ├── coordinator.db     ← forecasts and day-ahead prices for Emsomat (recomputable)
 ├── migration/<time>/  ← check report of the schema-19 migration (no personal data)
 └── documents/beitritte/ ← uploaded signed join declarations
@@ -121,6 +122,8 @@ add-on's own persistent `/data` (both survive add-on updates):
 
 * `shareomat.db`: a consistent copy made with SQLite's online backup API,
   checked with `PRAGMA integrity_check` before it is kept,
+* `metering.db` (since 0.6.37): the SDAT deliveries, copied right after `shareomat.db`; every
+  source file of a released billing must be in it, otherwise no backup is written,
 * `documents/beitritte/`: the uploaded signed declarations,
 * `manifest.json`: schema version and SHA-256 of every file (re-checked
   after writing).
@@ -175,6 +178,19 @@ What changes for you:
 
 Only schema 18 (0.6.13 to 0.6.35) is migrated. An older database is refused with a message:
 install 0.6.35 first and start it once.
+
+### Update to schema 20 (0.6.37)
+
+The first start of 0.6.37 moves the SDAT deliveries from `shareomat.db` into `metering.db`
+(ADR-0015), checked the same way: verified copy, every row compared, report in
+`migration/<time>-schema20/`, maintenance mode on any deviation. Updating from 0.6.35 runs both
+steps (18 → 19 → 20) in one start.
+
+A billing release is no longer aborted by a login or a change in another part of Shareomat; only a
+change of data the billing depends on (or a new delivery) still stops it.
+
+SDAT files from a folder (for example the raw backup) can be read with
+`python -m shareomat.import_sdat <folder>` (standalone installation; the files are only read).
 
 ### Automatic Swisseldex sync
 

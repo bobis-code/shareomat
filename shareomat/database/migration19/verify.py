@@ -23,7 +23,8 @@ from datetime import date, timedelta
 
 from shareomat.database.migration19.report import HARD, Finding, finding
 from shareomat.database.migration19.rules import ASSIGNMENT_CREATED_BY, ASSIGNMENT_REASON, FINGERPRINT_VERSION_SCHEMA18
-from shareomat.database.schema import INSTALLATION_AUDIT_ENTITIES, SCHEMA_VERSION, community_key
+from shareomat.database.migration19.schema19 import SCHEMA19_VERSION as SCHEMA_VERSION
+from shareomat.database.schema import INSTALLATION_AUDIT_ENTITIES, community_key
 from shareomat.database.setting_keys import SCOPE_COMMUNITY, SCOPE_INSTALLATION, scope_of
 
 _STREAMED_TABLES = ("sdat_series", "meter_readings")

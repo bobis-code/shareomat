@@ -26,7 +26,7 @@
           <td>{{ m.valid_until or '–' }}</td>
           <td>
             <span class="status-pill {{ 'status-pill-active' if m.active else 'status-pill-inactive' }}">
-              {{ 'aktiv' if m.active else 'inaktiv' }}
+              {{ 'aktiv' if m.active else 'archiviert' }}
             </span>
           </td>
           <td>
@@ -34,7 +34,7 @@
             <form method="post" style="display:inline" action="{{ url_for('meters', suffix='/' + (m.meter_id | path_segment) + '/toggle') }}">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <button type="submit" class="btn-small {{ 'btn-danger' if m.active else 'btn-secondary' }}">
-                {{ 'Deaktivieren' if m.active else 'Aktivieren' }}
+                {{ 'Archivieren' if m.active else 'Zurückholen' }}
               </button>
             </form>
           </td>

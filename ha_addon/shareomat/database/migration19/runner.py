@@ -35,7 +35,7 @@ from shareomat.database.migration19.checks import check_schema18
 from shareomat.database.migration19.copy import build_schema19
 from shareomat.database.migration19.report import HARD, INFO, MigrationReport, finding, write_report
 from shareomat.database.migration19.verify import verify_schema19
-from shareomat.database.schema import SCHEMA_VERSION
+from shareomat.database.migration19.schema19 import SCHEMA19_VERSION as SCHEMA_VERSION
 
 logger = logging.getLogger(__name__)
 

@@ -101,12 +101,25 @@ Alle Werte darin sind erfunden.
 | `config/leg_config.yaml` | Technische Laufzeitkonfiguration (Pfade, MQTT, Swisseldex, Web-Port), ohne Zugangsdaten — von Git ignoriert |
 | `config/secrets.yaml` | Zugangsdaten (Passwörter, ENTSO-E-Token), Vorlage `config/secrets.example.yaml`. Unter Linux `chmod 600`, sonst startet Shareomat nicht. Von Git ignoriert. Eine Umgebungsvariable `SHAREOMAT_…` hat Vorrang |
 | `data/secrets.json` | Der unter «Externe Daten» eingegebene ENTSO-E-Token. Nie in der Datenbank und nie in der Sicherung |
-| `data/shareomat.db` | Gemeinschaft, Teilnehmer, Messpunkte, Verträge/Tarife, offizielle Messdaten, Abrechnungen — die eigentliche Anwendungsdatenbank |
+| `data/shareomat.db` | Gemeinschaft, Teilnehmer, Messpunkte, Verträge, Abrechnungen, Belege — die eigentliche Anwendungsdatenbank |
+| `data/metering.db` | Die offiziellen Messdaten (SDAT-Lieferungen des Netzbetreibers) wie geliefert, seit 0.6.37 (ADR-0015) |
 | `data/state/` | Swisseldex-Empfangsarchiv und -Status, Sicherungen |
 
 Sowohl im Docker- als auch im nativen Weg bleiben `data/` und `config/` im
 Projektordner erhalten — ein Neustart (Container neu bauen, oder `python
 main.py` erneut aufrufen) verliert keine Daten.
+
+## SDAT-Dateien aus einem Ordner einlesen
+
+Die Originale des Netzbetreibers lassen sich aus einem Ordner einlesen, zum Beispiel aus der
+Rohdatenablage nach einer Wiederherstellung:
+
+```bash
+python -m shareomat.import_sdat pfad/zum/ordner --db data/shareomat.db
+```
+
+Es gelten dieselben Prüfungen wie beim Swisseldex-Empfang. Eine schon eingelesene Datei wird nicht
+noch einmal eingelesen, und die Dateien werden nur gelesen.
 
 ## Sicherung wiederherstellen
 
@@ -134,7 +147,8 @@ Was dabei geschieht:
 
   Schlägt etwas fehl, bricht die Wiederherstellung ab und **ändert nichts**.
 * Was bisher im Datenordner lag, wandert unverändert nach `vor-wiederherstellung-<Zeit>/`:
-  die Datenbank, die Dokumente, `live.db` und `coordinator.db`. Es wird nichts gelöscht und
+  die Datenbank, `metering.db`, die Dokumente, `live.db` und `coordinator.db`. Eine Sicherung ab
+  0.6.37 enthält `metering.db` und wird ohne sie abgewiesen. Es wird nichts gelöscht und
   nichts überschrieben. `live.db` und `coordinator.db` entstehen beim Start neu.
 * Alle Login-Sitzungen der wiederhergestellten Datenbank sind beendet; man meldet sich neu an.
   Die Wiederherstellung steht im Audit-Protokoll.

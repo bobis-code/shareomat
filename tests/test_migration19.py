@@ -70,7 +70,8 @@ def old(tmp_path, monkeypatch) -> Path:
 
 @pytest.fixture
 def migrated(old) -> Path:
-    migrate_to_schema19(old)
+    """Migrated as a start does it: 18 -> 19 -> 20 (the SDAT data then in metering.db)."""
+    init_db(old)
     return old
 
 
@@ -84,7 +85,7 @@ def test_the_intact_installation_migrates_green(old):
     assert [f["code"] for f in report["findings"] if f["severity"] == "hard"] == []
     # The one expected hint: the tariff without contract (B3) is not taken over.
     assert [f["code"] for f in report["findings"] if f["severity"] == "soft"] == ["tariff_without_contract"]
-    assert _one(old, "SELECT MAX(version) FROM schema_migrations")[0] == SCHEMA_VERSION
+    assert _one(old, "SELECT MAX(version) FROM schema_migrations")[0] == 19
     assert _one(old, "PRAGMA integrity_check")[0] == "ok"
     backups = list(old.parent.glob("shareomat.before-schema-19-from-18-*.db"))
     assert len(backups) == 1 and _one(backups[0], "SELECT MAX(version) FROM schema_migrations")[0] == 18
@@ -311,7 +312,7 @@ def test_older_and_newer_schemas_are_refused_unchanged(old):
     with pytest.raises(SchemaTooOldError, match="0.6.35"):
         init_db(old)
     assert _sha(old) == before
-    _sql(old, "DELETE FROM schema_migrations", "INSERT INTO schema_migrations VALUES (20, 'x')")
+    _sql(old, "DELETE FROM schema_migrations", "INSERT INTO schema_migrations VALUES (99, 'x')")
     with pytest.raises(SchemaTooNewError):
         init_db(old)
 

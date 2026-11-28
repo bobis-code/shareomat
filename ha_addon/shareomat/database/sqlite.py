@@ -114,12 +114,13 @@ def _stored_schema_version(db_path: Path) -> int | None:
 
 
 def init_db(db_path: Path) -> None:
-    """Create the schema-19 tables of a new database, or migrate a schema-18 one. Idempotent.
+    """Create the tables of a new database, or migrate a schema-18/19 one. Idempotent.
 
-    Schema 18 goes through the self-checking migration
-    (shareomat.database.migration19.runner); it raises MigrationFailed and
-    leaves the file unchanged when anything does not match. Older files are
-    refused with SchemaTooOldError, newer ones with SchemaTooNewError.
+    Schema 18 and 19 go through the self-checking migrations, one after the
+    other (18 → 19: shareomat.database.migration19, 19 → 20:
+    shareomat.database.migration20). Each raises MigrationFailed and leaves
+    the file as it was before that step when anything does not match. Older
+    files are refused with SchemaTooOldError, newer ones with SchemaTooNewError.
     """
     stored = _stored_schema_version(db_path)
     if stored is not None and stored < _OLDEST_MIGRATABLE:
@@ -128,9 +129,13 @@ def init_db(db_path: Path) -> None:
             "Install Shareomat 0.6.35 first, start it once, then update.")
     if stored is not None and stored > SCHEMA_VERSION:
         raise SchemaTooNewError(f"{db_path} has schema {stored}, newer than {SCHEMA_VERSION} of this version")
-    if stored is not None and stored < SCHEMA_VERSION:
+    if stored == 18:
         from shareomat.database.migration19.runner import migrate_to_schema19
         migrate_to_schema19(db_path)
+        stored = 19
+    if stored == 19:
+        from shareomat.database.migration20 import migrate_to_schema20
+        migrate_to_schema20(db_path)
     with connect(db_path) as conn:
         with conn:
             for statement in SCHEMA_STATEMENTS:

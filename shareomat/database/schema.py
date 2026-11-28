@@ -3,9 +3,10 @@
 File: shareomat/database/schema.py
 
 Purpose:
-    The complete table layout of shareomat.db, schema 19 (ADR-0012). A new
-    installation is created from these statements; an installation on
-    schema 18 is moved here by shareomat.database.migration19, never by
+    The complete table layout of shareomat.db, schema 20 (ADR-0012). A new
+    installation is created from these statements. Schema 18 is moved to 19
+    by shareomat.database.migration19, 19 to 20 by
+    shareomat.database.migration20 (the SDAT data to metering.db), never by
     ALTER TABLE.
 
 Part of:
@@ -20,13 +21,14 @@ Notes:
       billing results and documents are named *_snapshot (ADR-0012 pt. 5).
     * Money and energy are TEXT (exact decimal strings), never REAL.
     * Every foreign key has an index (B9).
-    * The SDAT tables are unchanged from schema 18 and move to metering.db in
-      P5; meter_readings stays until the forecast reads metering.db (P9).
+    * The SDAT tables are in metering.db since schema 20
+      (shareomat.database.metering); meter_readings stays until the forecast
+      reads metering.db (P9).
 """
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 
 # Audit entities that belong to the installation, not to one LEG (audit_events.community_id NULL).
 INSTALLATION_AUDIT_ENTITIES = frozenset({"auth_user", "backup", "raw_backup", "restore", "secrets", "system"})
@@ -706,53 +708,6 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         UNIQUE(live_source_id, quantity)
     )
     """,
-    # ── Official SDAT-CH data (ADR-0008), unchanged from schema 18 until metering.db (P5) ──
-    """
-    CREATE TABLE IF NOT EXISTS sdat_documents (
-        id INTEGER PRIMARY KEY,
-        sha256 TEXT NOT NULL UNIQUE,
-        file_name TEXT NOT NULL,
-        origin TEXT NOT NULL DEFAULT '',
-        document_type TEXT NOT NULL DEFAULT '',
-        document_id TEXT NOT NULL DEFAULT '',
-        status TEXT NOT NULL DEFAULT '',
-        source_created_at TEXT,
-        sender_eic TEXT NOT NULL DEFAULT '',
-        sender_role TEXT NOT NULL DEFAULT '',
-        report_start TEXT,
-        report_end TEXT,
-        acknowledgement_requested INTEGER NOT NULL DEFAULT 0,
-        community_id TEXT NOT NULL DEFAULT '',
-        outcome TEXT NOT NULL,
-        reason_code TEXT NOT NULL DEFAULT '',
-        message TEXT NOT NULL DEFAULT '',
-        series_count INTEGER NOT NULL DEFAULT 0,
-        foreign_series_count INTEGER NOT NULL DEFAULT 0,
-        first_checked_at TEXT NOT NULL,
-        checked_at TEXT NOT NULL
-    )
-    """,
-    # observations: "value;condition" per quarter hour from interval_start, joined by "|",
-    # values as decimal strings exactly as delivered.
-    """
-    CREATE TABLE IF NOT EXISTS sdat_series (
-        id INTEGER PRIMARY KEY,
-        document_ref INTEGER NOT NULL REFERENCES sdat_documents(id),
-        block_id TEXT NOT NULL DEFAULT '',
-        metering_point_id TEXT NOT NULL DEFAULT '',
-        grid_area_eic TEXT NOT NULL DEFAULT '',
-        direction TEXT NOT NULL,
-        energy_type TEXT NOT NULL,
-        product_id TEXT NOT NULL,
-        community_id TEXT NOT NULL,
-        interval_start TEXT NOT NULL,
-        interval_end TEXT NOT NULL,
-        observations TEXT NOT NULL
-    )
-    """,
-    "CREATE INDEX IF NOT EXISTS idx_sdat_series_period ON sdat_series(interval_start, interval_end)",
-    "CREATE INDEX IF NOT EXISTS idx_sdat_series_document ON sdat_series(document_ref)",
-    "CREATE INDEX IF NOT EXISTS idx_sdat_series_point ON sdat_series(community_id, metering_point_id, interval_start)",
     # Copy of the quarter-hour values used by the forecast for Emsomat (B5); goes with P9.
     """
     CREATE TABLE IF NOT EXISTS meter_readings (
@@ -768,6 +723,142 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_meter_readings_slot ON meter_readings(slot_start)",
+    # ── Revision counter per LEG (ADR-0012 pt. 7): every change of data the billing of the LEG depends on
+    # raises communities.data_revision in the same transaction; a release compares it before and after its
+    # recomputation. Logins, billing runs and documents don't count, neither does another LEG.
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_participants_insert AFTER INSERT ON participants
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = NEW.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_participants_update AFTER UPDATE ON participants
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = NEW.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_participants_delete AFTER DELETE ON participants
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = OLD.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_memberships_insert AFTER INSERT ON memberships
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = NEW.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_memberships_update AFTER UPDATE ON memberships
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = NEW.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_memberships_delete AFTER DELETE ON memberships
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = OLD.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_meters_insert AFTER INSERT ON meters
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = NEW.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_meters_update AFTER UPDATE ON meters
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = NEW.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_meters_delete AFTER DELETE ON meters
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = OLD.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_meter_assignments_insert AFTER INSERT ON meter_assignments
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = NEW.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_meter_assignments_update AFTER UPDATE ON meter_assignments
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = NEW.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_meter_assignments_delete AFTER DELETE ON meter_assignments
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = OLD.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_contract_versions_insert AFTER INSERT ON contract_versions
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = NEW.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_contract_versions_update AFTER UPDATE ON contract_versions
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = NEW.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_contract_versions_delete AFTER DELETE ON contract_versions
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = OLD.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_participant_contract_insert AFTER INSERT ON participant_contract
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = NEW.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_participant_contract_update AFTER UPDATE ON participant_contract
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = NEW.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_participant_contract_delete AFTER DELETE ON participant_contract
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = OLD.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_community_settings_insert AFTER INSERT ON community_settings
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = NEW.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_community_settings_update AFTER UPDATE ON community_settings
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = NEW.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_community_settings_delete AFTER DELETE ON community_settings
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = OLD.community_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_revision_communities_update
+    AFTER UPDATE OF community_ref, vnb_confirmed_start, eic_code, archived_at ON communities
+    BEGIN
+        UPDATE communities SET data_revision = data_revision + 1 WHERE id = NEW.id;
+    END
+    """,
     """
     CREATE TABLE IF NOT EXISTS schema_migrations (
         version INTEGER PRIMARY KEY,

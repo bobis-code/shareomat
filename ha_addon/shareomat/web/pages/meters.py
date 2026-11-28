@@ -201,7 +201,7 @@ def handle_post(ctx: RequestContext) -> str | None:
             set_meter_active(ctx.db_path, meter_id, not meter.active)
         except ValueError as exc:
             raise FormError(str(exc))
-        state = "aktiviert" if not meter.active else "archiviert"
+        state = "zurückgeholt" if not meter.active else "archiviert"
         get_state().set_flash(f"Messpunkt '{meter_id}' {state}.", ok=True)
         return None
 

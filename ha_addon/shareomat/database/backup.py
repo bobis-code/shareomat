@@ -14,13 +14,18 @@ Part of:
 Notes:
     * The database is copied with SQLite's online backup API (consistent,
       includes what is still in the WAL, only reads the source — a running
-      billing release, which checks PRAGMA data_version, is not disturbed).
+      billing release is not disturbed).
     * The copy must pass PRAGMA integrity_check and show a schema version,
       and the finished ZIP is re-read and checked against its manifest
       before it gets its final name. Anything that fails leaves no file
       behind (fail closed).
     * Never contains add-on options or credentials: only shareomat.db,
-      the declaration documents and a manifest with SHA-256 per file.
+      metering.db (the SDAT data since schema 20), the declaration documents
+      and a manifest with SHA-256 per file.
+    * shareomat.db is copied first, metering.db after it: metering.db only
+      grows, so the later copy holds everything the earlier one refers to
+      (concept 15.2). Every source file of a released run must be in the
+      copied metering.db (reference check), else no backup is written.
     * File names are generated here and validated on every read, so a
       download request can never name a file outside the backup folder.
     * Nothing is ever deleted here; old backups are removed by the
@@ -47,12 +52,15 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from shareomat.database.metering import init_metering_db, metering_db_path
 from shareomat.database.sqlite import _SCHEMA_VERSION, now_iso
 
 BACKUP_FORMAT = 1
 _NAME = re.compile(r"^shareomat-sicherung-(\d{8}T\d{6}Z)\.zip$")
 _DOCUMENT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _DB_ENTRY = "shareomat.db"
+_METERING_ENTRY = "metering.db"
+_METERING_FROM_SCHEMA = 20     # since this schema the SDAT data are only in metering.db
 _DOCUMENTS_ENTRY = "documents/beitritte/"
 _MANIFEST_ENTRY = "manifest.json"
 _LOCK = threading.Lock()   # one backup at a time: same-second names can never overwrite each other
@@ -156,7 +164,7 @@ def _allowed_entry(path) -> bool:
     """Only the database and plain document names in the documents folder (no path tricks)."""
     if not isinstance(path, str):
         return False
-    if path == _DB_ENTRY:
+    if path in (_DB_ENTRY, _METERING_ENTRY):
         return True
     return path.startswith(_DOCUMENTS_ENTRY) and bool(_DOCUMENT_NAME.match(path[len(_DOCUMENTS_ENTRY):]))
 
@@ -229,11 +237,38 @@ def _probe_restore(zip_path: Path, work_dir: Path) -> None:
         with zipfile.ZipFile(zip_path) as archive:
             manifest = _checked_manifest(archive)
             _extract(archive, _DB_ENTRY, probe / _DB_ENTRY)
+            has_metering = any(item["path"] == _METERING_ENTRY for item in manifest["files"])
+            if has_metering:
+                _extract(archive, _METERING_ENTRY, probe / _METERING_ENTRY)
         integrity, version = _inspect_database(probe / _DB_ENTRY)
+        metering_integrity, metering_version = (_inspect_database(probe / _METERING_ENTRY) if has_metering
+                                                else ("ok", None))
     except (zipfile.BadZipFile, OSError, sqlite3.Error) as exc:
         raise BackupError(f"Die Wiederherstellungsprobe ist fehlgeschlagen ({exc}).") from exc
     if integrity != "ok" or version != manifest.get("schema_version"):
         raise BackupError(f"Die Wiederherstellungsprobe ist fehlgeschlagen ({integrity}, Schema {version}).")
+    if metering_integrity != "ok" or metering_version != manifest.get("metering_schema_version"):
+        raise BackupError(f"Die Wiederherstellungsprobe von metering.db ist fehlgeschlagen ({metering_integrity}).")
+
+
+def _check_references(db_copy: Path, metering_copy: Path) -> None:
+    """Every source file of a released run must be in the copied metering.db (cross-file reference check)."""
+    conn = sqlite3.connect(f"file:{db_copy.as_posix()}?mode=ro", uri=True)
+    try:
+        wanted = {r[0] for r in conn.execute(
+            "SELECT DISTINCT s.sha256 FROM billing_sources s JOIN billing_runs r ON r.id = s.billing_run_id "
+            "WHERE r.status = 'released'")}
+    finally:
+        conn.close()
+    conn = sqlite3.connect(f"file:{metering_copy.as_posix()}?mode=ro", uri=True)
+    try:
+        present = {r[0] for r in conn.execute("SELECT sha256 FROM sdat_documents")}
+    finally:
+        conn.close()
+    missing = wanted - present
+    if missing:
+        raise BackupError(f"{len(missing)} Quelldatei(en) freigegebener Abrechnungen fehlen in metering.db; "
+                          "keine Sicherung geschrieben.")
 
 
 def _refuse_if_in_use(db_path: Path) -> None:
@@ -279,7 +314,9 @@ def _after_restore(db_path: Path, backup_name: str, manifest: dict) -> int:
 def _move_aside(db_path: Path, stamp: str) -> Path | None:
     """Move the database (with WAL files), the documents and the recomputable side databases to a new folder."""
     folder = db_path.parent
+    metering = metering_db_path(db_path)
     candidates = [db_path, db_path.with_name(db_path.name + "-wal"), db_path.with_name(db_path.name + "-shm"),
+                  metering, metering.with_name(metering.name + "-wal"), metering.with_name(metering.name + "-shm"),
                   folder / "documents"]
     for side in ("live.db", "coordinator.db"):
         candidates += [folder / side, folder / (side + "-wal"), folder / (side + "-shm")]
@@ -318,6 +355,15 @@ def _create_locked(db_path: Path, target_dir: Path, name: str, created: datetime
         db_copy = work_dir / _DB_ENTRY
         schema_version = _copy_database(db_path, db_copy)
         files = [{"path": _DB_ENTRY, "size": db_copy.stat().st_size, "sha256": _sha256(db_copy)}]
+        metering_version = None
+        if schema_version >= _METERING_FROM_SCHEMA:
+            metering = metering_db_path(db_path)
+            init_metering_db(metering)                       # an installation without any delivery yet
+            metering_copy = work_dir / _METERING_ENTRY
+            metering_version = _copy_database(metering, metering_copy)   # after shareomat.db (concept 15.2)
+            _check_references(db_copy, metering_copy)
+            files.append({"path": _METERING_ENTRY, "size": metering_copy.stat().st_size,
+                          "sha256": _sha256(metering_copy)})
         documents = _documents(documents_dir)
         for document in documents:
             files.append({"path": _DOCUMENTS_ENTRY + document.name, "size": document.stat().st_size,
@@ -326,11 +372,14 @@ def _create_locked(db_path: Path, target_dir: Path, name: str, created: datetime
             "format": BACKUP_FORMAT,
             "created_at": created.isoformat(),
             "schema_version": schema_version,
+            "metering_schema_version": metering_version,
             "files": files,
         }
         part = work_dir / (name + ".part")
         with zipfile.ZipFile(part, "x", compression=zipfile.ZIP_DEFLATED) as archive:
             archive.write(db_copy, _DB_ENTRY)
+            if metering_version is not None:
+                archive.write(work_dir / _METERING_ENTRY, _METERING_ENTRY)
             for document in documents:
                 archive.write(document, _DOCUMENTS_ENTRY + document.name)
             archive.writestr(_MANIFEST_ENTRY, json.dumps(manifest, ensure_ascii=False, indent=2))
@@ -408,12 +457,25 @@ def restore_backup(zip_path: Path, db_path: Path, *, now: datetime | None = None
         if version > _SCHEMA_VERSION:
             raise RestoreError(f"Die Sicherung stammt von einer neueren Shareomat-Version (Schema {version}); "
                                f"diese Version kennt Schema {_SCHEMA_VERSION}. Zuerst Shareomat aktualisieren.")
+        restored_metering = work_dir / _METERING_ENTRY
+        if version >= _METERING_FROM_SCHEMA:
+            if not restored_metering.is_file():
+                raise RestoreError("Die Sicherung enthält die Messdaten (metering.db) nicht.")
+            try:
+                metering_integrity, _ = _inspect_database(restored_metering)
+                _check_references(restored, restored_metering)
+            except (sqlite3.Error, BackupError) as exc:
+                raise RestoreError(f"Die gesicherten Messdaten (metering.db) sind nicht in Ordnung ({exc}).") from exc
+            if metering_integrity != "ok":
+                raise RestoreError(f"Die gesicherten Messdaten (metering.db) sind nicht in Ordnung ({metering_integrity}).")
         revoked = _after_restore(restored, zip_path.name, manifest)
-        documents = sum(1 for item in manifest["files"] if item["path"] != _DB_ENTRY)
+        documents = sum(1 for item in manifest["files"] if item["path"] not in (_DB_ENTRY, _METERING_ENTRY))
 
         moved_aside = _move_aside(db_path, stamp)
         try:
             os.replace(restored, db_path)
+            if restored_metering.is_file():
+                os.replace(restored_metering, metering_db_path(db_path))
             if (work_dir / "documents").exists():
                 os.replace(work_dir / "documents", db_path.parent / "documents")
         except OSError as exc:

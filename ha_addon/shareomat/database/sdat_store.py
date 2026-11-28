@@ -11,9 +11,9 @@ Part of:
     Shareomat — Swiss LEG/ZEV Settlement Engine
 
 Notes:
-    Additive tables sdat_documents / sdat_series (schema 17). Nothing here
-    touches meter_readings or any existing table: CSV/Excel imports and the
-    existing billing are unaffected.
+    The tables sdat_documents / sdat_series live in metering.db next to
+    shareomat.db since schema 20 (shareomat.database.metering, ADR-0012
+    pt. 4); every function here takes the path of shareomat.db.
 
     Every delivery is kept (the grid operator sends the last 5 days daily,
     non-plausibilised, and the plausibilised month by the 5th working day -
@@ -41,7 +41,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from shareomat.database.sqlite import connect, now_iso
+from shareomat.database.metering import connect_metering
+from shareomat.database.sqlite import now_iso
 
 OUTCOME_IMPORTED = "imported"
 OUTCOME_REJECTED = "rejected"
@@ -168,14 +169,14 @@ def _upsert_document(conn, *, sha256: str, file_name: str, origin: str, header, 
 
 def document_outcome(db_path: Path, sha256: str) -> str | None:
     """imported / rejected for a known file, None if it was never checked."""
-    with connect(db_path) as conn:
+    with connect_metering(db_path) as conn:
         row = conn.execute("SELECT outcome FROM sdat_documents WHERE sha256 = ?", (sha256,)).fetchone()
     return row["outcome"] if row else None
 
 
 def established_community_id(db_path: Path) -> str:
     """The CommunityID this LEG has in the grid operator's data (from imported E66), or ""."""
-    with connect(db_path) as conn:
+    with connect_metering(db_path) as conn:
         rows = conn.execute(
             "SELECT DISTINCT community_id FROM sdat_documents WHERE outcome = ? AND community_id != ''",
             (OUTCOME_IMPORTED,),
@@ -187,7 +188,7 @@ def established_community_id(db_path: Path) -> str:
 def record_rejection(db_path: Path, *, sha256: str, file_name: str, origin: str, header, reason_code: str,
                      message: str) -> None:
     """Remember why a file was not imported (updated when it is checked again)."""
-    with connect(db_path) as conn:
+    with connect_metering(db_path) as conn:
         with conn:
             _upsert_document(conn, sha256=sha256, file_name=file_name, origin=origin, header=header,
                              outcome=OUTCOME_REJECTED, reason_code=reason_code, message=message,
@@ -198,7 +199,7 @@ def store_document(db_path: Path, *, sha256: str, file_name: str, origin: str, d
                    message: str = "") -> int:
     """Store the series of `community_id` from a parsed SdatDocument in one transaction."""
     own = [s for s in document.series if s.community_id == community_id]
-    with connect(db_path) as conn:
+    with connect_metering(db_path) as conn:
         with conn:
             document_ref = _upsert_document(
                 conn, sha256=sha256, file_name=file_name, origin=origin, header=document.header,
@@ -223,13 +224,18 @@ def store_document(db_path: Path, *, sha256: str, file_name: str, origin: str, d
 
 def load_official_values(db_path: Path, start: datetime, end: datetime, *, document_type: str = "E66",
                          metering_point_ids: Iterable[str] | None = None,
-                         documents: Iterable[str] | None = None) -> OfficialData:
+                         documents: Iterable[str] | None = None,
+                         decoded: dict | None = None) -> OfficialData:
     """Effective values per (metering point | grid area, direction, energy type, quarter hour) in [start, end).
 
     Key[0] is the metering point for E66 and the grid area EIC for E31.
     Only documents of the established community are used. `metering_point_ids`
     (E66 only) limits the result to these points; `documents` (SHA-256) to
     these deliveries. The rule per value is the same.
+
+    `decoded` (series id -> decoded values) lets one billing computation decode
+    every stored series only once although it reads the same month several
+    times (values, monthly delivery, E31 check; concept 12.6).
     """
     data = OfficialData(community_id=established_community_id(db_path))
     if not data.community_id:
@@ -246,11 +252,12 @@ def load_official_values(db_path: Path, start: datetime, end: datetime, *, docum
             return data
         point_filter += f" AND d.sha256 IN ({', '.join('?' * len(document_params))})"
         point_params = [*point_params, *document_params]
-    with connect(db_path) as conn:
+    with connect_metering(db_path) as conn:
         rows = conn.execute(
             """
-            SELECT s.metering_point_id, s.grid_area_eic, s.direction, s.energy_type, s.interval_start,
-                   s.observations, d.sha256, d.file_name, d.status, d.source_created_at, d.id AS doc_id
+            SELECT s.id AS series_id, s.metering_point_id, s.grid_area_eic, s.direction, s.energy_type,
+                   s.interval_start, s.observations, d.sha256, d.file_name, d.status, d.source_created_at,
+                   d.id AS doc_id
             FROM sdat_series s JOIN sdat_documents d ON d.id = s.document_ref
             WHERE d.outcome = ? AND d.document_type = ? AND s.community_id = ?
               AND s.interval_start < ? AND s.interval_end > ?""" + point_filter + """
@@ -263,7 +270,13 @@ def load_official_values(db_path: Path, start: datetime, end: datetime, *, docum
         target = row["metering_point_id"] or row["grid_area_eic"]
         slot = datetime.fromisoformat(row["interval_start"])
         cancel = row["status"] == _STATUS_CANCELLATION
-        for value, condition in _decode(row["observations"]):
+        if decoded is None:
+            values = _decode(row["observations"])
+        else:
+            values = decoded.get(row["series_id"])
+            if values is None:
+                values = decoded[row["series_id"]] = _decode(row["observations"])
+        for value, condition in values:
             if start <= slot < end:
                 key = (target, row["direction"], row["energy_type"], slot)
                 previous = current.get(key)
@@ -295,7 +308,7 @@ def covering_documents(db_path: Path, start: datetime, end: datetime, *, documen
     community_id = established_community_id(db_path)
     if not community_id:
         return {}
-    with connect(db_path) as conn:
+    with connect_metering(db_path) as conn:
         rows = conn.execute(
             """
             SELECT sha256, file_name FROM sdat_documents
@@ -313,7 +326,7 @@ def official_data_end(db_path: Path) -> datetime | None:
     community_id = established_community_id(db_path)
     if not community_id:
         return None
-    with connect(db_path) as conn:
+    with connect_metering(db_path) as conn:
         row = conn.execute(
             """
             SELECT MAX(s.interval_end) AS last FROM sdat_series s JOIN sdat_documents d ON d.id = s.document_ref
@@ -333,7 +346,7 @@ def deliveries_of_quarter_hour(db_path: Path, metering_point_id: str, slot: date
     community_id = established_community_id(db_path)
     if not community_id:
         return []
-    with connect(db_path) as conn:
+    with connect_metering(db_path) as conn:
         rows = conn.execute(
             """
             SELECT s.direction, s.energy_type, s.interval_start, s.observations,
@@ -360,7 +373,7 @@ def deliveries_of_quarter_hour(db_path: Path, metering_point_id: str, slot: date
 
 def imported_period(db_path: Path, sha256: str) -> tuple[datetime, datetime] | None:
     """First and last quarter hour covered by one imported document's own series."""
-    with connect(db_path) as conn:
+    with connect_metering(db_path) as conn:
         row = conn.execute(
             """
             SELECT MIN(s.interval_start) AS first, MAX(s.interval_end) AS last
@@ -374,12 +387,12 @@ def imported_period(db_path: Path, sha256: str) -> tuple[datetime, datetime] | N
 
 
 def list_documents(db_path: Path, *, limit: int = 50) -> list[SdatDocumentRecord]:
-    with connect(db_path) as conn:
+    with connect_metering(db_path) as conn:
         rows = conn.execute("SELECT * FROM sdat_documents ORDER BY checked_at DESC, id DESC LIMIT ?", (limit,)).fetchall()
     return [_row_to_record(r) for r in rows]
 
 
 def documents_by_sha(db_path: Path) -> dict[str, SdatDocumentRecord]:
-    with connect(db_path) as conn:
+    with connect_metering(db_path) as conn:
         rows = conn.execute("SELECT * FROM sdat_documents").fetchall()
     return {r["sha256"]: _row_to_record(r) for r in rows}

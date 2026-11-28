@@ -10,9 +10,10 @@ Part of:
     Shareomat — Swiss LEG/ZEV Settlement Engine
 
 Notes:
-    A release of a billing run refuses if PRAGMA data_version of shareomat.db
-    changed while it was checking, and a commit to any table counts. Different
-    tables are therefore not enough: these writes need their own file.
+    Kept in their own file since 0.6.30: until schema 20 a billing release
+    refused on any commit to shareomat.db (PRAGMA data_version). Since schema
+    20 the release checks revision counters per LEG instead, and these data,
+    recomputable at any time, still don't belong into a backup.
 
     The tables are defined here (they left shareomat.db with schema 19), and
     the existing database functions are used with this path. Data here can be

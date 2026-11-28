@@ -300,6 +300,7 @@ def _accumulate_meters(match_results, owners: dict[str, str], per_meter: dict, p
 
 def _collect_official_for_period(
     db_path: Path, period_start: date, period_end: date, *, persist_readings: bool = True,
+    decoded: dict | None = None,
 ) -> tuple[list[IntervalReading], list[BillingSourceFile], list[str], list[str], dict]:
     """Official SDAT data source (ADR-0008): measured totals plus the grid operator's split.
 
@@ -312,7 +313,7 @@ def _collect_official_for_period(
     from shareomat.database.sdat_store import load_official_values
 
     start_dt, end_dt = _period_bounds(period_start, period_end)
-    data = load_official_values(db_path, start_dt, end_dt, document_type="E66")
+    data = load_official_values(db_path, start_dt, end_dt, document_type="E66", decoded=decoded)
     hard: list[str] = []
     soft: list[str] = []
     if not data.community_id:
@@ -376,7 +377,7 @@ def _collect_official_for_period(
         soft.append(f"{estimated} Viertelstunde(n) enthalten Ersatzwerte des Netzbetreibers (Qualität 56).")
     if data.downgrades:
         soft.append(f"{data.downgrades} vorläufige Werte kamen nach bereits plausibilisierten an und wurden nicht übernommen.")
-    soft.extend(_e31_crosscheck(db_path, start_dt, end_dt, data))
+    soft.extend(_e31_crosscheck(db_path, start_dt, end_dt, data, decoded))
 
     sources = [BillingSourceFile(filename=name, sha256=sha, origin="sdat") for sha, name in sorted(data.sources.items())]
     if persist_readings and readings:
@@ -384,11 +385,11 @@ def _collect_official_for_period(
     return readings, sources, hard, soft, splits, notes
 
 
-def _e31_crosscheck(db_path: Path, start_dt: datetime, end_dt: datetime, e66) -> list[str]:
+def _e31_crosscheck(db_path: Path, start_dt: datetime, end_dt: datetime, e66, decoded: dict | None = None) -> list[str]:
     """E31 aggregates against the sum of all E66 series of the LEG (§25). Only a hint, never blocking."""
     from shareomat.database.sdat_store import load_official_values
 
-    e31 = load_official_values(db_path, start_dt, end_dt, document_type="E31")
+    e31 = load_official_values(db_path, start_dt, end_dt, document_type="E31", decoded=decoded)
     if not e31.values:
         return ["Keine E31-Summen des Netzbetreibers für den Zeitraum vorhanden (Kontrolle nicht möglich)."]
     sums66: dict[tuple[str, str], Decimal] = {}
@@ -444,8 +445,10 @@ def compute_billing_preview(
     days = [period_start + timedelta(days=i) for i in range((period_end - period_start).days + 1)]
     base_config = _base_config(db_path, runtime, days)
     # hard: never releasable (wrong or missing basis); soft: releasable only with a written reason.
+    # Every stored series is decoded once for the whole computation (concept 12.6: read once).
+    decoded: dict = {}
     readings, sources, hard, soft, splits, notes = _collect_official_for_period(
-        db_path, period_start, period_end, persist_readings=persist_readings,
+        db_path, period_start, period_end, persist_readings=persist_readings, decoded=decoded,
     )
     resolver = EligibilityResolver(db_path)
     if resolver.contract_mode:
@@ -625,7 +628,7 @@ def compute_billing_preview(
     # Energy clearing: every LEG kWh received was supplied by someone in the same quarter hour.
     received_total = sum(acc["local_received"] for acc in totals.values())
     supplied_total = sum(acc["local_supplied"] for acc in totals.values())
-    basis_hard, basis_soft = _official_monthly_basis(db_path, period_start, period_end, billable)
+    basis_hard, basis_soft = _official_monthly_basis(db_path, period_start, period_end, billable, decoded)
     hard.extend(basis_hard)
     soft.extend(basis_soft)
     hard.extend(_official_energy_outside_billing(readings, billable, splits))
@@ -804,7 +807,8 @@ def _month_parts(period_start: date, period_end: date) -> list[tuple[date, date]
     return parts
 
 
-def _official_monthly_basis(db_path: Path, period_start: date, period_end: date, billable) -> tuple[list[str], list[str]]:
+def _official_monthly_basis(db_path: Path, period_start: date, period_end: date, billable,
+                            decoded: dict | None = None) -> tuple[list[str], list[str]]:
     """(hard, soft): bill official data only from the grid operator's monthly delivery.
 
     The grid operator sends non-plausibilised values daily (information only)
@@ -838,8 +842,8 @@ def _official_monthly_basis(db_path: Path, period_start: date, period_end: date,
                 "Tageslieferungen sind nicht plausibilisiert und genügen für die Abrechnung nicht."
             )
             continue
-        effective = load_official_values(db_path, start_dt, end_dt).values
-        monthly = load_official_values(db_path, start_dt, end_dt, documents=covering).values
+        effective = load_official_values(db_path, start_dt, end_dt, decoded=decoded).values
+        monthly = load_official_values(db_path, start_dt, end_dt, documents=covering, decoded=decoded).values
         only_daily: dict[str, int] = {}
         differing = 0
         for key, value in effective.items():
@@ -1172,6 +1176,33 @@ def save_draft(db_path: Path, preview: BillingPreview) -> BillingRun:
     return get_billing_run(db_path, run_id).run
 
 
+def _metering_writer(db_path: Path) -> sqlite3.Connection:
+    """metering.db reserved for writing, so no SDAT delivery can slip in between check and release."""
+    from shareomat.database.metering import init_metering_db, metering_db_path
+
+    path = metering_db_path(db_path)
+    init_metering_db(path)
+    conn = sqlite3.connect(path, timeout=5, isolation_level=None)
+    conn.execute("PRAGMA busy_timeout = 5000")
+    conn.execute("BEGIN IMMEDIATE")
+    return conn
+
+
+def _basis_revisions(conn: sqlite3.Connection, db_path: Path, metering: sqlite3.Connection | None = None) -> tuple[int, int]:
+    """(data revision of the LEG, metering revision), see release_billing_run.
+
+    The metering revision is still the sum over every CommunityID: the documents of a LEG are assigned
+    by the established CommunityID (sdat_store), and an installation has one LEG until P8, which narrows
+    it to the CommunityID of the chosen LEG.
+    """
+    row = conn.execute("SELECT data_revision FROM communities WHERE id = ?", (_leg(conn),)).fetchone()
+    data_revision = row["data_revision"] if row else 0
+    if metering is None:
+        from shareomat.database.metering import total_metering_revision
+        return data_revision, total_metering_revision(db_path)
+    return data_revision, metering.execute("SELECT COALESCE(SUM(revision), 0) FROM metering_revisions").fetchone()[0]
+
+
 def release_billing_run(
     db_path: Path, run_id: int, *, override_reason: str = "", runtime: RuntimeConfig | None = None,
 ) -> BillingRun:
@@ -1183,72 +1214,87 @@ def release_billing_run(
     values, missing grid-operator confirmations) need a written reason,
     stored on the run and in the audit log. With `runtime`, the period is
     recomputed first and the release refused if anything changed since the
-    draft was saved. Recompute without writes, then reserve the SQLite
-    writer and compare data_version on the SAME connection. Any intervening
-    commit invalidates validation; since the official data is in the
-    database too, nothing outside it has to be observed.
+    draft was saved.
+
+    Guard against changes during that recomputation (ADR-0012 pt. 7, B18):
+    two revision counters, communities.data_revision (raised by triggers on
+    every change the billing of this LEG depends on) and the metering
+    revision in metering.db (every stored SDAT document).
+    They are read before the recomputation and again while shareomat.db and
+    metering.db are both reserved for writing; any difference refuses the
+    release. Logins, documents, other LEGs and forecasts don't interfere.
     """
-    with _workflow_transaction(db_path) as conn:
-        version = conn.execute("PRAGMA data_version").fetchone()[0]
-        draft = get_billing_run(db_path, run_id).run
-        recomputed = False
-        if runtime is not None and draft.status == BILLING_STATUS_DRAFT and draft.fingerprint_version != FINGERPRINT_VERSION:
-            raise BillingWorkflowError(
-                "Dieser Entwurf wurde vor dem Umbau (Schema 19) berechnet — bitte den Zeitraum neu berechnen und "
-                "als neuen Entwurf speichern."
-            )
-        if runtime is not None and draft.status == BILLING_STATUS_DRAFT and draft.result_fingerprint:
-            recomputed = True
-            try:
-                current = compute_billing_preview(
-                    db_path, runtime, draft.period_start, draft.period_end, persist_readings=False,
-                )
-            except IncompleteConfigError as exc:
+    metering = None
+    try:
+        with _workflow_transaction(db_path) as conn:
+            revisions = _basis_revisions(conn, db_path)
+            draft = get_billing_run(db_path, run_id).run
+            recomputed = False
+            if runtime is not None and draft.status == BILLING_STATUS_DRAFT \
+                    and draft.fingerprint_version != FINGERPRINT_VERSION:
                 raise BillingWorkflowError(
-                    "Die Berechnungsgrundlage ist nicht mehr vollständig — bitte Einrichtung prüfen und neu berechnen."
-                ) from exc
-            if _result_fingerprint(current) != draft.result_fingerprint:
-                raise BillingWorkflowError(
-                    "Seit dem Speichern des Entwurfs haben sich Messdaten, Mitgliedschaften oder Tarife geändert — "
-                    "bitte den Zeitraum neu berechnen und als neuen Entwurf speichern."
+                    "Dieser Entwurf wurde vor dem Umbau (Schema 19) berechnet — bitte den Zeitraum neu berechnen und "
+                    "als neuen Entwurf speichern."
                 )
-        conn.execute("BEGIN IMMEDIATE")
-        if recomputed and conn.execute("PRAGMA data_version").fetchone()[0] != version:
-            raise BillingWorkflowError(
-                "Die Datenbank hat sich während der Freigabe geändert — bitte erneut prüfen und freigeben."
+            if runtime is not None and draft.status == BILLING_STATUS_DRAFT and draft.result_fingerprint:
+                recomputed = True
+                try:
+                    current = compute_billing_preview(
+                        db_path, runtime, draft.period_start, draft.period_end, persist_readings=False,
+                    )
+                except IncompleteConfigError as exc:
+                    raise BillingWorkflowError(
+                        "Die Berechnungsgrundlage ist nicht mehr vollständig — bitte Einrichtung prüfen und neu "
+                        "berechnen."
+                    ) from exc
+                if _result_fingerprint(current) != draft.result_fingerprint:
+                    raise BillingWorkflowError(
+                        "Seit dem Speichern des Entwurfs haben sich Messdaten, Mitgliedschaften oder Tarife geändert — "
+                        "bitte den Zeitraum neu berechnen und als neuen Entwurf speichern."
+                    )
+            conn.execute("BEGIN IMMEDIATE")
+            if recomputed:
+                metering = _metering_writer(db_path)
+                if _basis_revisions(conn, db_path, metering) != revisions:
+                    raise BillingWorkflowError(
+                        "Die Datenbank hat sich während der Freigabe geändert — bitte erneut prüfen und freigeben."
+                    )
+            row = conn.execute("SELECT status, quality_issues FROM billing_runs WHERE id = ? AND community_id = ?",
+                               (run_id, _leg(conn))).fetchone()
+            if row is None:
+                raise BillingWorkflowError(f"Abrechnung {run_id} wurde nicht gefunden.")
+            if row["status"] != BILLING_STATUS_DRAFT:
+                raise BillingWorkflowError(
+                    f"Nur Entwürfe können freigegeben werden (aktueller Status: {row['status']})."
+                )
+            hard_issues, soft_issues = _load_issues(row["quality_issues"])
+            if hard_issues:
+                raise BillingWorkflowError(
+                    "Freigabe nicht möglich — nicht übersteuerbare Fehler: " + " ".join(hard_issues[:3])
+                    + (" …" if len(hard_issues) > 3 else "")
+                )
+            issues = soft_issues
+            reason = override_reason.strip()
+            if issues and not reason:
+                raise BillingWorkflowError(
+                    f"Freigabe gesperrt — {len(issues)} offene Prüfpunkt(e): " + " ".join(issues[:3])
+                    + (" …" if len(issues) > 3 else "")
+                    + " Daten ergänzen und neu berechnen, oder mit schriftlicher Begründung freigeben."
+                )
+            now = now_iso()
+            updated = conn.execute(
+                "UPDATE billing_runs SET status = ?, released_at = ?, release_override_reason = ?, updated_at = ? "
+                "WHERE id = ? AND status = ?",
+                (BILLING_STATUS_RELEASED, now, reason if issues else "", now, run_id, BILLING_STATUS_DRAFT),
             )
-        row = conn.execute("SELECT status, quality_issues FROM billing_runs WHERE id = ? AND community_id = ?",
-                           (run_id, _leg(conn))).fetchone()
-        if row is None:
-            raise BillingWorkflowError(f"Abrechnung {run_id} wurde nicht gefunden.")
-        if row["status"] != BILLING_STATUS_DRAFT:
-            raise BillingWorkflowError(
-                f"Nur Entwürfe können freigegeben werden (aktueller Status: {row['status']})."
-            )
-        hard_issues, soft_issues = _load_issues(row["quality_issues"])
-        if hard_issues:
-            raise BillingWorkflowError(
-                "Freigabe nicht möglich — nicht übersteuerbare Fehler: " + " ".join(hard_issues[:3])
-                + (" …" if len(hard_issues) > 3 else "")
-            )
-        issues = soft_issues
-        reason = override_reason.strip()
-        if issues and not reason:
-            raise BillingWorkflowError(
-                f"Freigabe gesperrt — {len(issues)} offene Prüfpunkt(e): " + " ".join(issues[:3])
-                + (" …" if len(issues) > 3 else "")
-                + " Daten ergänzen und neu berechnen, oder mit schriftlicher Begründung freigeben."
-            )
-        now = now_iso()
-        updated = conn.execute(
-            "UPDATE billing_runs SET status = ?, released_at = ?, release_override_reason = ?, updated_at = ? "
-            "WHERE id = ? AND status = ?",
-            (BILLING_STATUS_RELEASED, now, reason if issues else "", now, run_id, BILLING_STATUS_DRAFT),
-        )
-        if updated.rowcount != 1:
-            raise BillingWorkflowError("Freigabe nicht möglich — der Status wurde zwischenzeitlich geändert.")
-        record_event(conn, "billing_run", run_id, "released",
-                     f"trotz {len(issues)} Prüfpunkt(en), Begründung: {reason}" if issues else "Prüfungen bestanden")
+            if updated.rowcount != 1:
+                raise BillingWorkflowError("Freigabe nicht möglich — der Status wurde zwischenzeitlich geändert.")
+            record_event(conn, "billing_run", run_id, "released",
+                         f"trotz {len(issues)} Prüfpunkt(en), Begründung: {reason}" if issues else "Prüfungen bestanden")
+    finally:
+        if metering is not None:          # released only after shareomat.db committed (or rolled back)
+            metering.execute("ROLLBACK")
+            metering.close()
     logger.info("Billing: released run %d", run_id)
     return get_billing_run(db_path, run_id).run
 

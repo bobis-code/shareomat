@@ -25,7 +25,7 @@
           <td style="font-family:monospace;font-size:.8rem">{{ r.meter_ids | join(', ') if r and r.meter_ids else '–' }}</td>
           <td>
             <span class="status-pill {{ 'status-pill-active' if p.active else 'status-pill-inactive' }}">
-              {{ 'aktiv' if p.active else 'inaktiv' }}
+              {{ 'aktiv' if p.active else 'archiviert' }}
             </span>
           </td>
           <td>
@@ -33,7 +33,7 @@
             <form method="post" style="display:inline" action="{{ url_for('participants', suffix='/' + (p.participant_id | path_segment) + '/toggle') }}">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <button type="submit" class="btn-small {{ 'btn-danger' if p.active else 'btn-secondary' }}">
-                {{ 'Deaktivieren' if p.active else 'Aktivieren' }}
+                {{ 'Archivieren' if p.active else 'Zurückholen' }}
               </button>
             </form>
           </td>

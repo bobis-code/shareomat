@@ -60,7 +60,7 @@ def test_backup_holds_database_documents_and_manifest_only(installation):
     assert info.name == NAME and info.path.is_file()
     with zipfile.ZipFile(info.path) as archive:
         names = set(archive.namelist())
-        assert names == {"shareomat.db", "manifest.json", "documents/beitritte/" + "a" * 64 + ".pdf"}
+        assert names == {"shareomat.db", "metering.db", "manifest.json", "documents/beitritte/" + "a" * 64 + ".pdf"}
         manifest = json.loads(archive.read("manifest.json"))
         for item in manifest["files"]:
             assert hashlib.sha256(archive.read(item["path"])).hexdigest() == item["sha256"]

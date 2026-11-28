@@ -224,6 +224,9 @@ def test_backup_of_a_newer_schema_is_refused(source, existing, tmp_path):
     shutil.copyfile(source, newer)
     conn = sqlite3.connect(newer)
     conn.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (99, '2027-01-01T00:00:00+00:00')")
+    # A "newer" copy of a schema-18 file has its SDAT data inside; without sources the backup's reference
+    # check (released runs -> metering.db) has nothing to miss, and the restore must refuse on the schema.
+    conn.execute("DELETE FROM billing_sources")
     conn.commit()
     conn.close()
     info = create_backup(newer, tmp_path / "sicherungen-neu")

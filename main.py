@@ -727,6 +727,23 @@ def _serve_maintenance(runtime: RuntimeConfig, info, shutdown: _ShutdownSequence
     _wait_for_shutdown()
 
 
+def _reference_warning(db_path: Path) -> str:
+    """Cross-file reference check at startup (concept 12.4): every source of a released run in metering.db."""
+    from shareomat.database.metering import missing_released_sources
+
+    try:
+        missing = missing_released_sources(db_path)
+    except Exception:
+        logger.exception("Reference check of metering.db failed")
+        return "Die Prüfung der Messdaten (metering.db) ist fehlgeschlagen. Details stehen im Add-on-Log."
+    if not missing:
+        return ""
+    logger.error("%d source file(s) of released billing runs are missing in metering.db", len(missing))
+    return (f"{len(missing)} Quelldatei(en) freigegebener Abrechnungen fehlen in den Messdaten (metering.db). "
+            "Die Sicherung zurückspielen oder die Originale aus der Rohdatenablage einlesen "
+            "(python -m shareomat.import_sdat).")
+
+
 def _open_database(db_path: Path):
     """init_db; on a failed migration or a foreign schema the maintenance info, else None."""
     from shareomat.web.maintenance import MaintenanceInfo, maintenance_info_from_report
@@ -783,10 +800,12 @@ def _start_and_serve(shutdown: _ShutdownSequence) -> None:
     if _SHUTDOWN.is_set():
         return
 
+    reference_warning = _reference_warning(db_path)
+
     mqtt_client = setup_mqtt(runtime.mqtt)
     if mqtt_client is not None:
         shutdown.add("MQTT", lambda: shutdown_mqtt(mqtt_client))
-    startup_warnings: list[str] = []
+    startup_warnings: list[str] = [reference_warning] if reference_warning else []
     if runtime.mqtt.enabled and mqtt_client is None:
         startup_warnings.append(
             "MQTT is enabled but Shareomat could not connect to the broker. "

@@ -22,7 +22,9 @@ import sqlite3
 from datetime import date, timedelta
 
 from shareomat.database.migration19 import rules
-from shareomat.database.schema import INSTALLATION_AUDIT_ENTITIES, SCHEMA_STATEMENTS, SCHEMA_VERSION
+from shareomat.database.migration19.schema19 import SCHEMA19_STATEMENTS as SCHEMA_STATEMENTS
+from shareomat.database.migration19.schema19 import SCHEMA19_VERSION as SCHEMA_VERSION
+from shareomat.database.schema import INSTALLATION_AUDIT_ENTITIES
 from shareomat.database.setting_keys import SCOPE_COMMUNITY, SCOPE_INSTALLATION, scope_of
 
 # Tables whose columns are the same in both schemas (every column of the new table exists in the old one).

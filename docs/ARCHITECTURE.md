@@ -223,7 +223,9 @@ database/                   SQLite, Quelle der Wahrheit für Stammdaten
   schema.py                    Tabellen von Schema 19 (ADR-0012, ADR-0014), additive Spalten danach
   sqlite.py                    Verbindung, Anlegen des Schemas, Start der Migration
   migration19/                 Selbstprüfende Migration von Schema 18: Kopie, Wertvergleich, Bericht,
-                               Umschalten oder Wartungsmodus (web/maintenance.py)
+                               Umschalten oder Wartungsmodus (web/maintenance.py); Ziel eingefroren
+  migration20.py               Schema 19 → 20: SDAT-Daten nach metering.db, ebenso selbstprüfend
+  metering.py                  metering.db: SDAT-Lieferungen wie geliefert, Revisionszähler, Referenzprüfung
   setting_keys.py / setting_store.py
                                Bekannte Einstellungen und wo sie liegen (Installation oder LEG)
   meter_assignments.py         Messpunkt → Teilnehmer mit Zeitraum (Mieter-, Eigentümerwechsel)
@@ -483,6 +485,7 @@ Konsequenzen. Aktuell:
 * ADR-0012 — Architekturumbau: mehrere LEGs, eigenständiger Betrieb, Aufteilung der Daten.
 * ADR-0013 — Fehlende Viertelstunden und Freigabe mit Begründung.
 * ADR-0014 — Schema 19: Zuordnung mit Zeitraum, Preis nur aus dem Vertrag, selbstprüfende Migration.
+* ADR-0015 — metering.db, Freigabesperre mit Revisionszählern, Sicherung beider Dateien.
 
 Angenommene ADRs sind dauerhafte Leitplanken für künftige Änderungen, nicht
 nur historische Notizen — siehe `docs/decisions/README.md`, "Verbindlichkeit".

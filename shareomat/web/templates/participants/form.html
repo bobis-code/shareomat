@@ -42,7 +42,7 @@
     </div>
     <div class="field checkbox-row">
       <input type="checkbox" id="active" name="active" {{ 'checked' if participant is none or participant.active }}>
-      <label for="active" style="margin:0">Aktiv</label>
+      <label for="active" style="margin:0">Aktiv (nicht archiviert)</label>
     </div>
     <div class="actions-row">
       <button type="submit">Speichern</button>
@@ -72,7 +72,7 @@
           <td>{{ meter_role_labels.get(m.role, m.role) }}</td>
           <td>{{ m.valid_from or '–' }}</td>
           <td>{{ m.valid_until or '–' }}</td>
-          <td>{{ 'aktiv' if m.active else 'inaktiv' }}</td>
+          <td>{{ 'aktiv' if m.active else 'archiviert' }}</td>
         </tr>
         {% endfor %}
       </tbody>

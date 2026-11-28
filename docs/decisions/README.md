@@ -95,6 +95,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0014](ADR-0014-schema-19-umsetzung.md) —
   Schema 19: Zuordnung mit Zeitraum am Teilnehmer, Preis nur aus dem Vertrag, selbstprüfende
   Migration mit Wartungsmodus
+* [ADR-0015](ADR-0015-metering-db-und-freigabesperre.md) —
+  Messdaten in metering.db (Schema 20), Freigabesperre mit Revisionszählern, Sicherung beider
+  Dateien, Ordnerimport
 
 ## Verbindlichkeit
 
