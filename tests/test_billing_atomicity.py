@@ -291,13 +291,11 @@ def test_sequential_release_issue_cancel_preserves_snapshots(case):
     assert _snapshot(db, "billing_sources") == sources
 
 
-def test_release_check_does_not_write_meter_readings(case, monkeypatch):
+def test_release_check_writes_no_copy_of_the_values(case):
+    """Since P9 no copy of the quarter-hour values exists: the check only reads (ADR-0021)."""
     db, runtime, run_id, _ = case
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("Release validation must not write through a second connection")
-
-    monkeypatch.setattr(billing, "save_meter_readings", forbidden)
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'meter_readings'").fetchone() is None
     billing.release_billing_run(db, run_id, runtime=runtime)
 
 

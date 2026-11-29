@@ -22,8 +22,8 @@ Notes:
     * Money and energy are TEXT (exact decimal strings), never REAL.
     * Every foreign key has an index (B9).
     * The SDAT tables are in metering.db since schema 20
-      (shareomat.database.metering); meter_readings stays until the forecast
-      reads metering.db (P9).
+      (shareomat.database.metering). The copy meter_readings is no longer
+      created since P9 (ADR-0021); an older database keeps it untouched.
 """
 
 from __future__ import annotations
@@ -708,21 +708,8 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         UNIQUE(live_source_id, quantity)
     )
     """,
-    # Copy of the quarter-hour values used by the forecast for Emsomat (B5); goes with P9.
-    """
-    CREATE TABLE IF NOT EXISTS meter_readings (
-        id INTEGER PRIMARY KEY,
-        meter_id TEXT NOT NULL,
-        slot_start TEXT NOT NULL,
-        direction TEXT NOT NULL,
-        value_kwh REAL NOT NULL,
-        quality TEXT NOT NULL DEFAULT 'valid',
-        source_file TEXT NOT NULL DEFAULT '',
-        updated_at TEXT NOT NULL,
-        UNIQUE(meter_id, slot_start, direction)
-    )
-    """,
-    "CREATE INDEX IF NOT EXISTS idx_meter_readings_slot ON meter_readings(slot_start)",
+    # meter_readings (the copy of quarter-hour values for the forecast, B5) is gone since P9 (ADR-0021): the
+    # forecast reads metering.db. A database from before keeps the table untouched; nothing reads or writes it.
     # ── Revision counter per LEG (ADR-0012 pt. 7): every change of data the billing of the LEG depends on
     # raises communities.data_revision in the same transaction; a release compares it before and after its
     # recomputation. Logins, billing runs and documents don't count, neither does another LEG.

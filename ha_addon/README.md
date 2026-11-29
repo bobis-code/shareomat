@@ -108,7 +108,8 @@ add-on's own persistent `/data` (both survive add-on updates):
 /data/
 ├── shareomat.db       ← Gemeinschaft/Teilnehmer/Messpunkte/Vertrag/Abrechnung/Belege/Einstellungen
 ├── metering.db        ← the grid operator's SDAT deliveries as received (since 0.6.37)
-├── coordinator.db     ← forecasts and day-ahead prices for Emsomat (recomputable)
+├── coordinator.db     ← forecasts and day-ahead prices for Emsomat (recomputable; the demand
+│                         forecast is computed from the SDAT values in metering.db since 0.6.43)
 ├── migration/<time>/  ← check report of the schema-19 migration (no personal data)
 └── documents/beitritte/ ← uploaded signed join declarations
 

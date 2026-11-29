@@ -201,7 +201,7 @@ def test_every_month_bills_the_same_as_with_0635(migrated, reference, tmp_path):
     runtime = _runtime(tmp_path)
     for key, expected in reference["previews"].items():
         start, end = (date.fromisoformat(x) for x in key.split(".."))
-        p = billing.compute_billing_preview(migrated, runtime, start, end, persist_readings=False)
+        p = billing.compute_billing_preview(migrated, runtime, start, end)
         lines = [[i.participant_id, str(i.local_received_kwh), str(i.local_amount_chf), str(i.grid_import_kwh),
                   str(i.local_supplied_kwh), str(i.grid_export_kwh), str(i.producer_credit_chf), str(i.charge_chf),
                   str(i.credit_chf), str(i.net_amount_chf)] for i in p.line_items]
@@ -218,8 +218,7 @@ def test_every_month_bills_the_same_as_with_0635(migrated, reference, tmp_path):
 def test_the_new_frozen_results_add_up_to_the_lines(migrated, tmp_path):
     """Per metering point and per day (E7) the values add up exactly to what the participant is billed."""
     _sql(migrated, "UPDATE memberships SET review_note = ''")
-    p = billing.compute_billing_preview(migrated, _runtime(tmp_path), date(2026, 10, 1), date(2026, 10, 31),
-                                        persist_readings=False)
+    p = billing.compute_billing_preview(migrated, _runtime(tmp_path), date(2026, 10, 1), date(2026, 10, 31))
     assert p.line_items and p.meter_days
     for item in p.line_items:
         received = sum((m.local_received_kwh for m in item.meters), 0)

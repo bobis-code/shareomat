@@ -92,8 +92,9 @@ def _import(db, tmp_path, name, doc_or_bytes):
 
 
 def _meter_readings(db) -> int:
+    """No copy of the values is kept since P9 (ADR-0021): the table is not even created."""
     with sqlite3.connect(db) as conn:
-        return conn.execute("SELECT COUNT(*) FROM meter_readings").fetchone()[0]
+        return conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE name = 'meter_readings'").fetchone()[0]
 
 
 # ── import ──

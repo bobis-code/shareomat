@@ -112,6 +112,8 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0020](ADR-0020-benutzerverwaltung.md) —
   Benutzerverwaltung: Konten mit Startpasswort, Rolle pro LEG, sperren statt löschen, «Nur lesen»
   ohne Formulare
+* [ADR-0021](ADR-0021-prognose-aus-metering-db.md) —
+  Verbrauchsprognose für Emsomat aus den SDAT-Daten, keine Kopie `meter_readings` mehr
 
 ## Verbindlichkeit
 

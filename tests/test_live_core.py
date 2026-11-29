@@ -791,7 +791,7 @@ def test_live_values_never_reach_the_billing_database(db_path, clock):
     _feed(service, _raw(imp=123.0))
     service.tick()
     with connect(db_path) as conn:
-        assert conn.execute("SELECT COUNT(*) AS n FROM meter_readings").fetchone()["n"] == 0
+        assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'meter_readings'").fetchone() is None
     assert (db_path.parent / "live.db").exists()
 
 

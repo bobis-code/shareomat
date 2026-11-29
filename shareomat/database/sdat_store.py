@@ -292,7 +292,8 @@ def store_document(db_path: Path, *, sha256: str, file_name: str, origin: str, d
 def load_official_values(db_path: Path, start: datetime, end: datetime, *, document_type: str = "E66",
                          metering_point_ids: Iterable[str] | None = None,
                          documents: Iterable[str] | None = None,
-                         decoded: dict | None = None) -> OfficialData:
+                         decoded: dict | None = None,
+                         direction: str | None = None, energy_type: str | None = None) -> OfficialData:
     """Effective values per (metering point | grid area, direction, energy type, quarter hour) in [start, end).
 
     Key[0] is the metering point for E66 and the grid area EIC for E31.
@@ -303,6 +304,8 @@ def load_official_values(db_path: Path, start: datetime, end: datetime, *, docum
     `decoded` (series id -> decoded values) lets one billing computation decode
     every stored series only once although it reads the same month several
     times (values, monthly delivery, E31 check; concept 12.6).
+    `direction` / `energy_type` read only that flow (e.g. the forecast: consumption, total); the rule per
+    value is the same, since it works per flow.
     """
     data = OfficialData(community_id=established_community_id(db_path))
     if not data.community_id:
@@ -319,6 +322,12 @@ def load_official_values(db_path: Path, start: datetime, end: datetime, *, docum
             return data
         point_filter += f" AND d.sha256 IN ({', '.join('?' * len(document_params))})"
         point_params = [*point_params, *document_params]
+    if direction is not None:
+        point_filter += " AND s.direction = ?"
+        point_params = [*point_params, direction]
+    if energy_type is not None:
+        point_filter += " AND s.energy_type = ?"
+        point_params = [*point_params, energy_type]
     with connect_metering(db_path) as conn:
         rows = conn.execute(
             """
@@ -360,6 +369,24 @@ def load_official_values(db_path: Path, start: datetime, end: datetime, *, docum
             data.values[key] = entry[0]
             data.sources[entry[0].sha256] = entry[1]
     return data
+
+
+def official_consumption_readings(db_path: Path, start: datetime, end: datetime) -> list:
+    """The measured consumption (E66 total) of every metering point of the current LEG per quarter hour in
+    [start, end), as IntervalReading (direction "import"), by the same "which value counts" rule as billing.
+
+    Source of the demand forecast for Emsomat since P9 (concept 11.4), instead of the copy in meter_readings.
+    """
+    from shareomat.models.meter_data import IntervalReading
+
+    data = load_official_values(db_path, start, end, document_type="E66", direction="consumption",
+                                energy_type="total")
+    readings = []
+    for (point, _, _, slot), official in sorted(data.values.items(), key=lambda item: (item[0][3], item[0][0])):
+        quality = {"21": "temporary", "56": "estimated"}.get(official.condition, "valid")
+        readings.append(IntervalReading(meter_id=point, slot_start=slot, value_kwh=float(official.value),
+                                        direction="import", quality=quality, source_file="SDAT"))
+    return readings
 
 
 def covering_documents(db_path: Path, start: datetime, end: datetime, *, document_type: str = "E66") -> dict[str, str]:

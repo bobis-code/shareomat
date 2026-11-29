@@ -66,7 +66,6 @@ from shareomat.database.billing_eligibility import EligibilityResolver
 from shareomat.database.memberships import memberships_needing_review
 from shareomat.database.config_builder import IncompleteConfigError, build_leg_config
 from shareomat.database.community import ensure_community_row_id
-from shareomat.database.meter_readings import save_meter_readings
 from shareomat.database.meters import list_meters
 from shareomat.database.participants import list_participants
 from shareomat.database.tariffs import get_tariff_for_date
@@ -299,8 +298,7 @@ def _accumulate_meters(match_results, owners: dict[str, str], per_meter: dict, p
 
 
 def _collect_official_for_period(
-    db_path: Path, period_start: date, period_end: date, *, persist_readings: bool = True,
-    decoded: dict | None = None,
+    db_path: Path, period_start: date, period_end: date, *, decoded: dict | None = None,
 ) -> tuple[list[IntervalReading], list[BillingSourceFile], list[str], list[str], dict]:
     """Official SDAT data source (ADR-0008): measured totals plus the grid operator's split.
 
@@ -380,8 +378,6 @@ def _collect_official_for_period(
     soft.extend(_e31_crosscheck(db_path, start_dt, end_dt, data, decoded))
 
     sources = [BillingSourceFile(filename=name, sha256=sha, origin="sdat") for sha, name in sorted(data.sources.items())]
-    if persist_readings and readings:
-        save_meter_readings(db_path, readings)
     return readings, sources, hard, soft, splits, notes
 
 
@@ -421,7 +417,6 @@ def _base_config(db_path: Path, runtime: RuntimeConfig, days: list[date]):
 
 def compute_billing_preview(
     db_path: Path, runtime: RuntimeConfig, period_start: date, period_end: date,
-    *, persist_readings: bool = True,
 ) -> BillingPreview:
     """Scan available meter data and compute a live billing preview for a period.
 
@@ -432,8 +427,8 @@ def compute_billing_preview(
     are respected. Everything that makes the result unreliable is collected
     in availability.blocking_issues; release is refused while any remain.
 
-    Release validation sets persist_readings=False so the optimistic
-    consistency check observes external commits, not its own cache writes.
+    It only reads: nothing is written, so a release check observes external
+    commits only (the copy in meter_readings is gone since P9).
 
     Raises shareomat.database.config_builder.IncompleteConfigError if
     setup (community/participants/meters/tariff) is incomplete for the
@@ -448,7 +443,7 @@ def compute_billing_preview(
     # Every stored series is decoded once for the whole computation (concept 12.6: read once).
     decoded: dict = {}
     readings, sources, hard, soft, splits, notes = _collect_official_for_period(
-        db_path, period_start, period_end, persist_readings=persist_readings, decoded=decoded,
+        db_path, period_start, period_end, decoded=decoded,
     )
     resolver = EligibilityResolver(db_path)
     if resolver.contract_mode:
@@ -914,7 +909,7 @@ def released_runs_needing_review(db_path: Path, runtime: RuntimeConfig, start: d
         if run_end <= start or end <= run_start:
             continue
         try:
-            current = compute_billing_preview(db_path, runtime, run.period_start, run.period_end, persist_readings=False)
+            current = compute_billing_preview(db_path, runtime, run.period_start, run.period_end)
         except IncompleteConfigError:
             affected.append(run)
             continue
@@ -936,7 +931,7 @@ def released_runs_differing(db_path: Path, runtime: RuntimeConfig, run_ids: list
         if run.id not in wanted or run.status != BILLING_STATUS_RELEASED or not run.result_fingerprint:
             continue
         try:
-            current = compute_billing_preview(db_path, runtime, run.period_start, run.period_end, persist_readings=False)
+            current = compute_billing_preview(db_path, runtime, run.period_start, run.period_end)
         except IncompleteConfigError:
             differing.append(run)
             continue
@@ -1239,7 +1234,7 @@ def release_billing_run(
                 recomputed = True
                 try:
                     current = compute_billing_preview(
-                        db_path, runtime, draft.period_start, draft.period_end, persist_readings=False,
+                        db_path, runtime, draft.period_start, draft.period_end,
                     )
                 except IncompleteConfigError as exc:
                     raise BillingWorkflowError(

@@ -523,13 +523,30 @@ def _sdat(db: Path, root: Path) -> None:
     _import(db, root, "e66-falscher-empfaenger.xml", build(wrong_receiver, start))
 
 
+def _keep_readings(db: Path, runtime: RuntimeConfig, start: date, end: date) -> None:
+    """What 0.6.35 wrote into meter_readings with a preview (B5); today's code keeps no such copy (ADR-0021)."""
+    readings = billing._collect_official_for_period(db, start, end)[0]
+    now = "2026-12-01T00:00:00+00:00"
+    with connect(db) as conn:
+        with conn:
+            conn.executemany(
+                "INSERT INTO meter_readings (meter_id, slot_start, direction, value_kwh, quality, source_file, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(meter_id, slot_start, direction) DO UPDATE SET"
+                " value_kwh = excluded.value_kwh, quality = excluded.quality, source_file = excluded.source_file,"
+                " updated_at = excluded.updated_at",
+                [(r.meter_id, r.slot_start.isoformat(), r.direction, r.value_kwh, r.quality, r.source_file, now)
+                 for r in readings])
+
+
 def _billing(db: Path, runtime: RuntimeConfig, result: BuildResult) -> None:
     def preview(first: tuple[int, int], last: tuple[int, int], *, persist: bool = False):
         # Only the November draft writes its readings into meter_readings (B5); the others compute
         # like the release check does, so the frozen fixture stays small.
         start = date(first[0], first[1], 1)
         end = date(last[0] + (last[1] == 12), last[1] % 12 + 1, 1) - timedelta(days=1)
-        return billing.compute_billing_preview(db, runtime, start, end, persist_readings=persist)
+        if persist:
+            _keep_readings(db, runtime, start, end)
+        return billing.compute_billing_preview(db, runtime, start, end)
 
     def clean(computed, key: str):
         if computed.availability.blocking_issues:

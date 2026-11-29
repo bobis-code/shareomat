@@ -26,7 +26,7 @@ from tests.test_billing_atomicity import case, case_rows  # noqa: F401
 
 _TABLES = (
     "communities", "participants", "meters", "meter_assignments", "contract_versions", "participant_contract",
-    "billing_runs", "billing_records", "meter_readings", "installation_settings", "community_settings",
+    "billing_runs", "billing_records", "installation_settings", "community_settings",
     "data_imports", "audit_events",
 )
 

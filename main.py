@@ -65,7 +65,6 @@ from shareomat.core.pipeline.leg_billing import resolve_producer_rate_series
 from shareomat.database.config_builder import IncompleteConfigError, build_leg_config
 from shareomat.database.consumption_forecasts import latest_computed_at, list_consumption_forecasts, save_consumption_forecast
 from shareomat.database.day_ahead_prices import latest_fetched_at, list_day_ahead_prices
-from shareomat.database.meter_readings import list_meter_readings
 from shareomat.database.migration19.report import read_report
 from shareomat.database.migration19.runner import MigrationFailed
 from shareomat.database.sqlite import SchemaTooNewError, SchemaTooOldError, connect, init_db, resolve_db_path
@@ -135,7 +134,9 @@ def _maybe_recompute_demand_forecast(db_path: Path) -> None:
     now = datetime.now(timezone.utc)
     last = latest_computed_at(store, scope="leg")
     if last is None or (now - last).total_seconds() >= _MIN_RECOMPUTE_INTERVAL_SECONDS:
-        readings = list_meter_readings(db_path, start=now - timedelta(weeks=LOOKBACK_WEEKS), end=now)
+        # Official SDAT values of the LEG (P9, concept 11.4); the copy in meter_readings is no longer kept.
+        from shareomat.database.sdat_store import official_consumption_readings
+        readings = official_consumption_readings(db_path, now - timedelta(weeks=LOOKBACK_WEEKS), now)
         points = compute_leg_demand_forecast(readings, now=now, horizon_days=7, tz=_TZ)
         save_consumption_forecast(store, points)
 

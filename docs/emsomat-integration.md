@@ -22,9 +22,10 @@ Compatibility Layer, keine der drei Topics existiert mehr.
 sich geaendert, nicht die fachliche Semantik):
 
 - `local_grid` (LEG-Ist-Historie lokal/Netz-Split) wurde **ersatzlos
-  entfernt** — Emsomat hatte dafuer nie einen Consumer. Shareomat nutzt
-  seine interne Historie (`shareomat/database/settlement_history.py`)
-  weiterhin selbst fuer Forecast/Abrechnung.
+  entfernt** — Emsomat hatte dafuer nie einen Consumer. Die
+  Verbrauchsprognose rechnet Shareomat seit 0.6.43 aus den offiziellen
+  SDAT-Werten in `metering.db` (ADR-0021), mit derselben Regel wie die
+  Abrechnung.
 - `demand_forecast`s Qualitaets-/Gueltigkeits-Semantik (`forecast_kwh`
   kann `null` sein bei `quality: "insufficient_data"`, niemals als `0`
   werten; `created_at`/`valid_until`-Staleness-Pruefung) gilt unveraendert
