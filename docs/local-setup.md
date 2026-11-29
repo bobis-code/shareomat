@@ -152,6 +152,14 @@ Jede LEG hat ein eigenes Swisseldex-Konto (ADR-0018):
 Unter **System → Verbindungen → Absender je LEG** versendet jede LEG über das Standardprofil (die
 SMTP-Verbindung) oder über ein eigenes Absenderprofil (ADR-0019).
 
+## Weitere Benutzer
+
+Unter **System → Benutzer** lassen sich weitere Konten anlegen (ADR-0020):
+
+* Jedes Konto bekommt ein Startpasswort. Beim ersten Anmelden setzt es ein eigenes.
+* Jedes Konto bekommt pro LEG eine Rolle. Ohne Rolle hat es keinen Zugang zu der LEG.
+* Gesperrt wird statt gelöscht.
+
 ## Sicherung wiederherstellen
 
 Eine Sicherung aus **Einstellungen → Sicherung** (`shareomat-sicherung-….zip`) lässt sich ohne

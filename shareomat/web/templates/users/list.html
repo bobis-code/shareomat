@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}Benutzer{% endblock %}
+{% block heading %}Benutzer und Rechte{% endblock %}
+{% block content %}
+<div class="card">
+  <p class="ts">Der Installations-Admin darf alles, in jeder LEG und auf den Seiten unter System. Alle anderen
+    Konten haben pro LEG eine Rolle: «LEG-Verwaltung» (Stammdaten, Verträge, Messdaten, Abrechnung, Rechnungen),
+    «Abrechnung» (Abrechnung, Rechnungen, Zahlungen) oder «Nur lesen». Ohne Rolle hat ein Konto keinen Zugang zur
+    LEG. Konten werden nicht gelöscht, sondern gesperrt; ihr Verlauf bleibt im Änderungsprotokoll.</p>
+</div>
+
+{% macro confirm(prefix) %}
+{% if needs_password_confirm %}
+<div class="field">
+  <label for="{{ prefix }}_confirm">Ihr Shareomat-Passwort (zur Bestätigung)</label>
+  <input type="password" id="{{ prefix }}_confirm" name="confirm_password" autocomplete="current-password" required>
+</div>
+{% endif %}
+{% endmacro %}
+
+{% for row in rows %}{% set u = row.user %}
+<div class="card">
+  <h2>{{ u.username }}{% if u.display_name %} <span class="ts">({{ u.display_name }})</span>{% endif %}
+    {% if row.admin %}<span class="status-pill status-pill-active">Installations-Admin</span>{% endif %}
+    {% if not u.enabled %}<span class="status-pill">gesperrt</span>{% endif %}
+    {% if u.password_change_required %}<span class="status-pill">Startpasswort</span>{% endif %}
+    {% if row.is_self %}<span class="ts">— Ihr Konto</span>{% endif %}</h2>
+
+  {% if not row.admin %}
+  <form class="form-card" method="post" action="{{ url_for('users', suffix='/' + u.id|string + '/roles') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="table-wrap"><table>
+      <thead><tr><th>LEG</th><th>Rolle</th></tr></thead>
+      <tbody>
+      {% for leg in legs %}
+      <tr><td>{{ leg.name }} <span class="ts">({{ leg.key }}{{ ', archiviert' if leg.archived }})</span></td>
+        <td><select name="role_{{ leg.key }}" aria-label="Rolle in {{ leg.key }}">
+          {% for value, label in role_choices %}<option value="{{ value }}" {{ 'selected' if row.roles.get(leg.id, '') == value }}>{{ label }}</option>{% endfor %}
+        </select></td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {{ confirm('roles_' ~ u.id) }}
+    <div class="actions-row"><button type="submit">Rechte speichern</button></div>
+  </form>
+  {% else %}
+  <p class="ts">Hat als Installations-Admin in jeder LEG alle Rechte.</p>
+  {% endif %}
+
+  {% if not row.is_self %}
+  <div class="actions-row" style="flex-wrap:wrap">
+    <form method="post" action="{{ url_for('users', suffix='/' + u.id|string + '/admin') }}" style="display:inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="admin" value="{{ '0' if row.admin else '1' }}">
+      {{ confirm('admin_' ~ u.id) }}
+      <button type="submit" class="btn-secondary">{{ 'Installationsrechte entziehen' if row.admin else 'Zum Installations-Admin machen' }}</button>
+    </form>
+    <form method="post" action="{{ url_for('users', suffix='/' + u.id|string + '/enabled') }}" style="display:inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="enabled" value="{{ '0' if u.enabled else '1' }}">
+      {{ confirm('enabled_' ~ u.id) }}
+      <button type="submit" class="{{ 'btn-danger' if u.enabled else 'btn-secondary' }}">{{ 'Sperren' if u.enabled else 'Entsperren' }}</button>
+    </form>
+  </div>
+  <details style="margin-top:8px"><summary>Neues Startpasswort setzen</summary>
+    <form class="form-card" method="post" action="{{ url_for('users', suffix='/' + u.id|string + '/password') }}" autocomplete="off">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="field">
+        <label for="pw_{{ u.id }}">Startpasswort</label>
+        <input type="password" id="pw_{{ u.id }}" name="password" autocomplete="new-password" required>
+      </div>
+      <div class="field">
+        <label for="pw2_{{ u.id }}">Startpasswort wiederholen</label>
+        <input type="password" id="pw2_{{ u.id }}" name="password_repeat" autocomplete="new-password" required>
+      </div>
+      {{ confirm('pw_' ~ u.id) }}
+      <div class="actions-row"><button type="submit">Startpasswort setzen</button></div>
+      <div class="field-hint">Das Konto wird abgemeldet und setzt beim nächsten Anmelden ein eigenes Passwort.</div>
+    </form>
+  </details>
+  {% endif %}
+</div>
+{% endfor %}
+
+<div class="card">
+  <h2>Neues Konto</h2>
+  <form class="form-card" method="post" action="{{ url_for('users', suffix='/new') }}" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field">
+      <label for="new_username">Benutzername</label>
+      <input type="text" id="new_username" name="username" autocomplete="off" required>
+    </div>
+    <div class="field">
+      <label for="new_display_name">Anzeigename</label>
+      <input type="text" id="new_display_name" name="display_name">
+    </div>
+    <div class="field">
+      <label for="new_password">Startpasswort</label>
+      <input type="password" id="new_password" name="password" autocomplete="new-password" required>
+    </div>
+    <div class="field">
+      <label for="new_password_repeat">Startpasswort wiederholen</label>
+      <input type="password" id="new_password_repeat" name="password_repeat" autocomplete="new-password" required>
+    </div>
+    <div class="field checkbox-row">
+      <input type="checkbox" id="new_admin" name="installation_admin">
+      <label for="new_admin" style="margin:0">Installations-Admin (alle Rechte, auch System)</label>
+    </div>
+    {{ confirm('new') }}
+    <div class="actions-row"><button type="submit">Konto anlegen</button></div>
+    <div class="field-hint">Das Startpasswort persönlich weitergeben. Beim ersten Anmelden muss das Konto ein eigenes
+      Passwort setzen.</div>
+  </form>
+</div>
+{% endblock %}

@@ -183,6 +183,12 @@ def render_page(template_name: str, ctx: RequestContext, active_route: str, **ex
 
     principal = current_principal()
     installation_admin = principal is None or principal.is_installation_admin or principal.role == "admin"
+    readonly_leg = False
+    if not installation_admin and ctx.db_path is not None and is_leg_route(active_route):
+        from shareomat.database.community import current_community_row_id
+        from shareomat.database.sqlite import connect
+        with connect(ctx.db_path) as conn:
+            readonly_leg = principal.leg_roles.get(current_community_row_id(conn)) == "read_only"
     nav_groups = nav_groups_for(installation_admin)
     nav_group = nav_group_for(active_route)
     nav_group = next((g for g in nav_groups if g.key == nav_group.key),
@@ -193,6 +199,7 @@ def render_page(template_name: str, ctx: RequestContext, active_route: str, **ex
         url_for=_url_for_bound,
         nav_groups=nav_groups,
         nav_group=nav_group,
+        readonly_leg=readonly_leg,
         placeholder_routes=PLACEHOLDER_ROUTES,
         active_route=active_route,
         community_name=community_name,

@@ -3,7 +3,12 @@
 {% block heading %}Mein Konto{% endblock %}
 {% block content %}
 <div class="card">
-  <p>Angemeldet als <strong>{{ principal.label }}</strong> (Administrator).</p>
+  {% if principal.password_change_required %}
+  <div class="notice-warn">Sie sind mit einem Startpasswort angemeldet. Bitte zuerst unten ein eigenes Passwort
+    setzen; erst dann sind die übrigen Seiten erreichbar.</div>
+  {% endif %}
+  <p>Angemeldet als <strong>{{ principal.label }}</strong>
+    ({{ 'Installations-Admin' if principal.is_installation_admin or principal.role == 'admin' else 'Benutzer' }}).</p>
   <form method="post" action="{{ url_for('logout') }}" class="actions-row" style="margin-top:0">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit" class="btn-muted">Abmelden</button>

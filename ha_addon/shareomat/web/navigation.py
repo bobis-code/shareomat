@@ -58,6 +58,7 @@ ROUTE_PATHS: dict[str, str] = {
     "external_data": "/external-data",
     "connections": "/connections",
     "legs": "/legs",
+    "users": "/users",
     "apps": "/apps",
     "static": "/static",
     "banner": "/static/banner.png",
@@ -136,6 +137,7 @@ NAV_GROUPS: tuple[NavGroup, ...] = (
             ("settings", "Einstellungen"),
             ("connections", "Verbindungen"),
             ("legs", "LEGs"),
+            ("users", "Benutzer"),
             ("automation", "Automatisierung"),
             ("external_data", "Externe Daten"),
             ("apps", "Apps & Integrationen"),
@@ -164,7 +166,7 @@ PLACEHOLDER_ROUTES: set[str] = set()
 
 # Pages of the whole installation, never under /leg/<key> (concept 11.3).
 INSTALLATION_ROUTES = frozenset({
-    "login", "first_login", "logout", "account", "setup", "settings", "external_data", "connections", "legs", "apps",
+    "login", "first_login", "logout", "account", "setup", "settings", "external_data", "connections", "legs", "users", "apps",
     "static", "banner",
 })
 

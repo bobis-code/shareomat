@@ -216,7 +216,11 @@ computer put the file into the backup folder and take it over on the same page w
 switches between them, and every page of a LEG has its address `/leg/<key>/…`; with one LEG
 nothing changes. Participants, contracts, meter data, billing and documents of one LEG are never
 shown in another. Rights are checked per LEG on every request; only the installation admin
-reaches the System pages. A user administration in the web interface follows later.
+reaches the System pages. **System → Benutzer** (0.6.42, ADR-0020) creates further accounts with a
+start password (the account sets its own at the first login), gives a role per LEG («LEG-Verwaltung»,
+«Abrechnung», «Nur lesen»), locks and unlocks accounts and sets a new start password. Accounts are
+locked, never deleted. You can't lock yourself out: your own account and the last installation admin
+are protected.
 
 Each LEG has its own Swisseldex account (ADR-0018). The first LEG keeps the add-on options, its
 receive folder and its raw backup folder. A further LEG is set up under **System → Verbindungen**

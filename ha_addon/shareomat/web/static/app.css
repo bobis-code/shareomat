@@ -570,3 +570,6 @@ textarea.mail-body { width: 100%; padding: 8px 10px; border: 1px solid #ddd; bor
 /* Group separator: Einspeisung | Bezug | checks */
 .ana-table .ana-sep { border-left: 2px solid #cbd5e1; }
 .ana-groups th.ana-sep:empty { border-bottom: 0; }
+
+/* «Nur lesen» in a LEG (ADR-0020): forms that change something are not shown; the server refuses them anyway. */
+.readonly-leg main form[method="post"] { display: none; }

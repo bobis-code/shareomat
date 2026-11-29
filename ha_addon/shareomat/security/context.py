@@ -40,6 +40,7 @@ class Principal:
     flash: dict = field(default_factory=dict)   # {"msg": str, "ok": bool} — persisted per session
     is_installation_admin: bool = False         # every permission in every LEG (E3)
     leg_roles: dict = field(default_factory=dict)   # LEG row id -> role, for everyone else (P8c)
+    password_change_required: bool = False      # start password: only "Mein Konto" until changed (ADR-0020)
 
     @property
     def label(self) -> str:

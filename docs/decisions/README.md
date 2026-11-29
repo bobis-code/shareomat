@@ -109,6 +109,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0019](ADR-0019-e-mail-absender-je-leg.md) —
   E-Mail-Absender je LEG: Standardprofil der Installation, weitere Absenderprofile, Wahl je LEG,
   Absender in jeder Vorschau
+* [ADR-0020](ADR-0020-benutzerverwaltung.md) —
+  Benutzerverwaltung: Konten mit Startpasswort, Rolle pro LEG, sperren statt löschen, «Nur lesen»
+  ohne Formulare
 
 ## Verbindlichkeit
 

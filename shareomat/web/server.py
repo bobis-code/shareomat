@@ -53,6 +53,7 @@ from shareomat.web.pages import (
     contract,
     dashboard,
     legs as legs_page,
+    users as users_page,
     documents,
     email_templates,
     external_data,
@@ -127,6 +128,7 @@ _PAGE_MODULES = {
     "settings": settings_page,
     "connections": connections,
     "legs": legs_page,
+    "users": users_page,
     "external_data": external_data,
     "apps": apps,
 }
@@ -486,6 +488,7 @@ class _Handler(BaseHTTPRequestHandler):
         "raw_backup.configure": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um die Rohdatensicherung zu ändern.",
         "secrets.change": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um Zugangsdaten zu ändern.",
         "legs.manage": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um LEGs anzulegen oder zu archivieren.",
+        "users.manage": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um Benutzer oder Rechte zu ändern.",
     }
 
     def _check_recent_auth(self, route: str, segments: list[str], form: dict) -> None:

@@ -39,12 +39,13 @@ PERMISSIONS = {
     "raw_backup.configure": "Rohdatensicherung (Netzwerkspeicher) einstellen",
     "secrets.change": "Zugangsdaten (Token, Passwörter) ändern",
     "legs.manage": "LEGs anlegen und archivieren",
+    "users.manage": "Benutzer und Rechte verwalten",
     "account.self": "Eigenes Konto (Passwort, Geräte)",
 }
 
 # Permissions only the installation admin has (concept 11.3).
 INSTALLATION_PERMISSIONS = frozenset({
-    "system.configure", "backup.manage", "raw_backup.configure", "secrets.change", "legs.manage",
+    "system.configure", "backup.manage", "raw_backup.configure", "secrets.change", "legs.manage", "users.manage",
     "payment_profile.change",
 })
 _LEG_BILLING = frozenset({"view", "account.self", "billing.approve", "invoice.manage", "payment.record",
@@ -82,6 +83,8 @@ def required_permission(method: str, route: str, segments: list[str]) -> str:
         return "backup.manage"   # a backup holds all business data: never just "view"
     if route == "legs" and method == "POST":
         return "legs.manage"            # a whole LEG: password again, audit log
+    if route == "users" and method == "POST":
+        return "users.manage"           # accounts and rights: password again, audit log
     if route == "connections" and (segments[:1] == ["credentials"] or segments[1:2] == ["secret"]
                                    or segments[2:3] == ["secret"]):     # also smtp_profile/<id>/secret
         return "secrets.change"         # a password or the credentials file: password again, audit log

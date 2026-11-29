@@ -346,7 +346,12 @@ def gate(handler, method: str, path: str, ingress_path: str, route: str, segment
                           display_name=session.user.display_name, role=session.user.role, session_id=session.id,
                           csrf_token=session.csrf_token, auth_at=session.auth_at, remember=session.remember,
                           is_installation_admin=session.user.is_installation_admin,
-                          leg_roles=leg_roles(db_path, session.user.id))
+                          leg_roles=leg_roles(db_path, session.user.id),
+                          password_change_required=session.user.password_change_required)
+    if principal.password_change_required and route not in ("account", "logout"):
+        # A start password from the administrator: nothing else until the user has set their own.
+        handler._redirect(url_for(ingress_path, "account"))
+        return False
     permission = required_permission(method, route, segments)
     leg_id = None
     if is_leg_route(route or "dashboard"):

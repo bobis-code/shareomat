@@ -6,13 +6,14 @@
   <title>{% block title %}Übersicht{% endblock %} — Shareomat</title>
   <link rel="stylesheet" href="{{ url_for('static', suffix='/app.css') }}?v={{ asset_version }}">
 </head>
-<body>
+<body{% if readonly_leg %} class="readonly-leg"{% endif %}>
   {% include "components/topbar.html" %}
   <div class="layout">
     {% include "components/sidebar.html" %}
     <main class="content">
       <h1>{% block heading %}{% endblock %}</h1>
       {% include "components/messages.html" %}
+      {% if readonly_leg %}<div class="info-box">Nur lesen: In dieser LEG können Sie Daten ansehen, aber nichts ändern.</div>{% endif %}
       {% block content %}{% endblock %}
     </main>
   </div>

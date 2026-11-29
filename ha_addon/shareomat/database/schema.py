@@ -871,7 +871,10 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
 # Additive column changes after schema 19: table -> {column: DDL fragment with a fixed default}.
 # CREATE TABLE IF NOT EXISTS above only helps new installations; init_db() adds a missing column to an
 # existing table with ALTER TABLE ... ADD COLUMN (AGENTS.md: schema changes are additive). Empty in 19.
-COLUMN_ADDITIONS: dict[str, dict[str, str]] = {}
+COLUMN_ADDITIONS: dict[str, dict[str, str]] = {
+    # User administration (0.6.42, ADR-0020): an account with a start password must set its own first.
+    "auth_users": {"password_change_required": "INTEGER NOT NULL DEFAULT 0"},
+}
 
 
 def community_key(row_id: int) -> str:
