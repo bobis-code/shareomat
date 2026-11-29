@@ -19,6 +19,8 @@ Notes:
 
 from __future__ import annotations
 
+import re
+
 from shareomat.core.email_templates import TEMPLATE_SPECS
 
 SCOPE_INSTALLATION = "installation"
@@ -37,6 +39,19 @@ _CONNECTION_FIELDS = {
 INSTALLATION_KEYS = frozenset({"raw_backup_mode", "raw_backup_mount", "raw_backup_subdir"}
                               | {f"connection.{s}.{n}" for s in ("smtp", "mqtt") for n in _CONNECTION_FIELDS[s]})
 
+# Further e-mail senders (E5, shareomat.database.smtp_profiles): smtp_profile.<id>.<field>, per installation.
+SMTP_PROFILE_FIELDS = ("name", "enabled", "host", "port", "security", "username", "from_address", "from_name")
+SMTP_PROFILE_ID = re.compile(r"smtp-[0-9]{2,}")
+_SMTP_PROFILE_KEY = re.compile(r"smtp_profile\.(smtp-[0-9]{2,})\.(" + "|".join(SMTP_PROFILE_FIELDS) + ")")
+
+
+def smtp_profile_key(profile_id: str, field: str) -> str:
+    key = f"smtp_profile.{profile_id}.{field}"
+    if not _SMTP_PROFILE_KEY.fullmatch(key):
+        raise ValueError(f"Ungültiges Absenderprofil-Feld: {key!r}")
+    return key
+
+
 _COMMUNITY_FIXED_KEYS = frozenset({
     # OperationSettings of the LEG: automation switches (E8) and the HT/NT window.
     "auto_create_billing", "auto_create_invoices", "auto_send_invoices",
@@ -50,6 +65,8 @@ _COMMUNITY_FIXED_KEYS = frozenset({
     # Swisseldex schedule (one account per LEG, E4) and the municipality for ElCom tariffs.
     "swisseldex_auto_sync", "swisseldex_sync_interval_hours", "municipality_bfs_number",
     *(f"connection.swisseldex.{n}" for n in _CONNECTION_FIELDS["swisseldex"]),
+    # The e-mail sender of the LEG (E5): "" = the standard profile of the installation.
+    "smtp_profile",
 })
 
 # Settings of the CSV path, removed in 0.6.34 (ADR-0012 pt. 8): not taken over by the migration.
@@ -75,7 +92,7 @@ COMMUNITY_KEYS = _COMMUNITY_FIXED_KEYS | _email_template_keys()
 
 def scope_of(key: str) -> str | None:
     """Where a key lives (SCOPE_*), or None for a key Shareomat does not know."""
-    if key in INSTALLATION_KEYS:
+    if key in INSTALLATION_KEYS or _SMTP_PROFILE_KEY.fullmatch(key or ""):
         return SCOPE_INSTALLATION
     if key in COMMUNITY_KEYS:
         return SCOPE_COMMUNITY

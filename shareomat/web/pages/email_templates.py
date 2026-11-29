@@ -120,8 +120,10 @@ def _example_values(ctx: RequestContext, kind: str) -> dict[str, str]:
 
 
 def _smtp() -> SmtpConfig | None:
+    """The mailbox of this LEG (its sender profile, else the standard profile, E5)."""
+    from shareomat.database.smtp_profiles import sender_for_current_leg
     runtime = get_state().runtime
-    return runtime.smtp if runtime is not None else None
+    return sender_for_current_leg(get_state().db_path, runtime).config if runtime is not None else None
 
 
 def _smtp_problems(smtp: SmtpConfig | None) -> list[str]:
@@ -155,6 +157,11 @@ def _test_mail(ctx: RequestContext, what: str, to: str) -> OutgoingMail:
                         attachments=(Attachment("Muster_PDF-Test.pdf", render_pdf(sample_pdf_page(ctx.db_path))),))
 
 
+def _profile_label() -> str:
+    from shareomat.database.smtp_profiles import sender_for_current_leg
+    return sender_for_current_leg(get_state().db_path, get_state().runtime).label
+
+
 def _mailbox_view(ctx: RequestContext) -> dict:
     """Status of the outgoing mailbox for the overview (never the password)."""
     smtp = _smtp()
@@ -166,6 +173,7 @@ def _mailbox_view(ctx: RequestContext) -> dict:
         "pdf_problem": pdf_unavailable_reason(),
         "sender": sender,
         "server": f"{smtp.host}:{smtp.port} ({smtp.security})" if smtp is not None else "",
+        "profile": _profile_label(),
         "suggestions": _suggested_addresses(ctx, smtp),
         "test_kinds": TEST_KINDS,
         "limit": _TEST_MAILS_PER_HOUR,

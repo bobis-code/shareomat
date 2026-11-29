@@ -1,0 +1,35 @@
+{# Fields of an e-mail sender profile (E5); expects v (values, with name for an existing profile) and dom (id prefix). #}
+<div class="field">
+  <label for="{{ dom }}_name">Name des Profils</label>
+  <input type="text" id="{{ dom }}_name" name="name" value="{{ p.name if p is defined and p else v.name }}" required>
+</div>
+<div class="field checkbox-row">
+  <input type="checkbox" id="{{ dom }}_enabled" name="enabled" {{ 'checked' if v.enabled }}>
+  <label for="{{ dom }}_enabled" style="margin:0">Eingeschaltet</label>
+</div>
+<div class="field">
+  <label for="{{ dom }}_host">Server</label>
+  <input type="text" id="{{ dom }}_host" name="host" value="{{ v.host }}">
+</div>
+<div class="field">
+  <label for="{{ dom }}_port">Port</label>
+  <input type="text" id="{{ dom }}_port" name="port" inputmode="numeric" value="{{ v.port }}">
+</div>
+<div class="field">
+  <label for="{{ dom }}_security">Verschlüsselung</label>
+  <select id="{{ dom }}_security" name="security">
+    {% for mode in smtp_security_modes %}<option value="{{ mode }}" {{ 'selected' if v.security == mode }}>{{ mode }}</option>{% endfor %}
+  </select>
+</div>
+<div class="field">
+  <label for="{{ dom }}_username">Benutzername</label>
+  <input type="text" id="{{ dom }}_username" name="username" value="{{ v.username }}">
+</div>
+<div class="field">
+  <label for="{{ dom }}_from_address">Absenderadresse</label>
+  <input type="email" id="{{ dom }}_from_address" name="from_address" value="{{ v.from_address }}">
+</div>
+<div class="field">
+  <label for="{{ dom }}_from_name">Absendername</label>
+  <input type="text" id="{{ dom }}_from_name" name="from_name" value="{{ v.from_name }}">
+</div>

@@ -54,6 +54,15 @@ def _asset_version() -> str:
 
 _env.globals["asset_version"] = _asset_version()
 
+
+def _mail_sender() -> str:
+    """The sender the current LEG's e-mails go out from, for the previews (E5: visible before sending)."""
+    from shareomat.database.smtp_profiles import sender_for_current_leg
+    return sender_for_current_leg(get_state().db_path, get_state().runtime).shown
+
+
+_env.globals["mail_sender"] = _mail_sender
+
 @dataclass
 class RequestContext:
     """Everything a page handler needs about the current request."""

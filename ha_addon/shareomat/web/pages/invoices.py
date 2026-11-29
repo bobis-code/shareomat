@@ -152,8 +152,9 @@ def _pdf_page(doc: BillingDocument, item: str, reminder: DocumentReminder | None
 
 
 def _smtp() -> SmtpConfig:
-    runtime = get_state().runtime
-    return runtime.smtp if runtime is not None else SmtpConfig()
+    """The mailbox of this LEG (its sender profile, else the standard profile, E5)."""
+    from shareomat.database.smtp_profiles import sender_for_current_leg
+    return sender_for_current_leg(get_state().db_path, get_state().runtime).config
 
 
 def mail_problems() -> list[str]:

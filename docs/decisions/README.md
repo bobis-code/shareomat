@@ -106,6 +106,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0018](ADR-0018-messdaten-und-swisseldex-je-leg.md) —
   Messdaten und Swisseldex-Empfang je LEG: CommunityID über die eigenen Messpunkte, Freigabesperre
   je LEG, ein Swisseldex-Konto je LEG
+* [ADR-0019](ADR-0019-e-mail-absender-je-leg.md) —
+  E-Mail-Absender je LEG: Standardprofil der Installation, weitere Absenderprofile, Wahl je LEG,
+  Absender in jeder Vorschau
 
 ## Verbindlichkeit
 

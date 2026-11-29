@@ -49,13 +49,22 @@ KNOWN_SECRETS = (ENTSOE_API_TOKEN, SMTP_PASSWORD, SWISSELDEX_PASSWORD, MQTT_PASS
 _LEG_SWISSELDEX_PASSWORD = re.compile(r"swisseldex\.password\.leg-[0-9]{4,}")
 
 
+# The password of a further e-mail sender (E5): smtp.password.smtp-01, ...
+_PROFILE_SMTP_PASSWORD = re.compile(r"smtp\.password\.smtp-[0-9]{2,}")
+
+
+def smtp_profile_password_key(profile_id: str) -> str:
+    return f"{SMTP_PASSWORD}.{profile_id}"
+
+
 def swisseldex_password_key(leg_key: str, *, original: bool) -> str:
     """The secret of a LEG's Swisseldex account: the original LEG keeps swisseldex.password."""
     return SWISSELDEX_PASSWORD if original else f"{SWISSELDEX_PASSWORD}.{leg_key}"
 
 
 def is_known_secret(key: str) -> bool:
-    return key in KNOWN_SECRETS or _LEG_SWISSELDEX_PASSWORD.fullmatch(key or "") is not None
+    return (key in KNOWN_SECRETS or _LEG_SWISSELDEX_PASSWORD.fullmatch(key or "") is not None
+            or _PROFILE_SMTP_PASSWORD.fullmatch(key or "") is not None)
 
 SOURCE_STORE = "store"        # set in the web UI; the other sources: shareomat.config.SECRET_SOURCE_*
 

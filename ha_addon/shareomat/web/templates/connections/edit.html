@@ -96,6 +96,78 @@
 </div>
 {% endfor %}
 
+<div class="card" id="absender">
+  <h2>Absender je LEG</h2>
+  <p class="ts">Jede LEG versendet ihre E-Mails über das «{{ standard_label }}» (E-Mail-Versand oben) oder über ein
+    eigenes Absenderprofil. Mehrere LEGs dürfen dasselbe Profil nutzen. Der Absender steht vor jedem Versand in der
+    Vorschau.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>LEG</th><th>Absender</th></tr></thead>
+    <tbody>
+    {% for leg in leg_senders %}
+    <tr><td>{{ leg.name }} <span class="ts">({{ leg.key }})</span></td>
+      <td>
+        <form method="post" action="{{ url_for('connections', suffix='/leg_sender') }}" class="actions-row" style="margin:0">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="leg" value="{{ leg.key }}">
+          <select name="profile" aria-label="Absender von {{ leg.key }}">
+            <option value="" {{ 'selected' if not leg.profile }}>{{ standard_label }}</option>
+            {% for p in smtp_profiles %}<option value="{{ p.id }}" {{ 'selected' if leg.profile == p.id }}>{{ p.name }}</option>{% endfor %}
+            {% if leg.profile and leg.profile not in smtp_profiles|map(attribute='id')|list %}<option value="{{ leg.profile }}" selected>fehlt: {{ leg.profile }}</option>{% endif %}
+          </select>
+          <button type="submit" class="btn-small">Übernehmen</button>
+        </form>
+      </td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+
+  {% for p in smtp_profiles %}
+  <h3>Absenderprofil «{{ p.name }}» <span class="ts">({{ p.id }}{% if p.used_by %}, verwendet von {{ p.used_by|join(', ') }}{% endif %})</span></h3>
+  <form class="form-card" method="post" action="{{ url_for('connections', suffix='/smtp_profile/' + p.id) }}" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% set v = p["values"] %}{% set dom = p.id %}
+    {% include "connections/smtp_profile_fields.html" %}
+    <div class="actions-row"><button type="submit">Speichern</button></div>
+  </form>
+  <p>{% if p.secret_set %}<span class="ana-ok">✓</span>{% endif %} Passwort: {{ p.secret_status }}</p>
+  <form class="form-card" method="post" action="{{ url_for('connections', suffix='/smtp_profile/' + p.id + '/secret') }}" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field">
+      <label for="{{ p.id }}_secret">{{ 'Neues Passwort' if p.secret_set else 'Passwort' }}</label>
+      <input type="password" id="{{ p.id }}_secret" name="secret" autocomplete="new-password">
+    </div>
+    {% if needs_password_confirm %}
+    <div class="field">
+      <label for="{{ p.id }}_confirm">Ihr Shareomat-Passwort (zur Bestätigung)</label>
+      <input type="password" id="{{ p.id }}_confirm" name="confirm_password" autocomplete="current-password" required>
+    </div>
+    {% endif %}
+    <div class="actions-row">
+      <button type="submit">{{ 'Passwort ersetzen' if p.secret_set else 'Passwort hinterlegen' }}</button>
+      {% if p.secret_set %}<button type="submit" name="delete" value="1" class="btn-secondary">Passwort löschen</button>{% endif %}
+    </div>
+  </form>
+  {% if not p.used_by %}
+  <form method="post" action="{{ url_for('connections', suffix='/smtp_profile/' + p.id + '/delete') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn-small btn-danger">Profil löschen</button>
+  </form>
+  {% endif %}
+  {% endfor %}
+
+  <h3>Neues Absenderprofil</h3>
+  <form class="form-card" method="post" action="{{ url_for('connections', suffix='/smtp_profile/new') }}" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% set v = {"name": "", "enabled": false, "host": "", "port": 465, "security": "ssl", "username": "",
+                "from_address": "", "from_name": ""} %}{% set dom = "new_profile" %}
+    {% include "connections/smtp_profile_fields.html" %}
+    <div class="actions-row"><button type="submit">Profil anlegen</button></div>
+    <div class="field-hint">Das Passwort wird danach beim Profil hinterlegt. Testen: unter «E-Mail-Vorlagen» einer LEG,
+      die das Profil nutzt, eine Test-E-Mail senden.</div>
+  </form>
+</div>
+
 <div class="card">
   <h2>Zugangsdaten sichern</h2>
   <p class="ts">Die hier hinterlegten Zugangsdaten als eine Datei, verschlüsselt mit einer Passphrase (AES-256-GCM),

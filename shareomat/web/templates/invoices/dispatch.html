@@ -24,12 +24,13 @@
   {% if mail_problems %}
   <div class="info-box"><strong>E-Mail-Versand aus Shareomat ist nicht eingerichtet:</strong>
     <ul style="margin:.3rem 0 0 1.2rem">{% for p in mail_problems %}<li>{{ p }}</li>{% endfor %}</ul>
-    Einrichten unter Home Assistant → Add-on Shareomat → Konfiguration → smtp, danach Add-on neu starten.
+    Einrichten unter System → Verbindungen (E-Mail-Versand bzw. «Absender je LEG») oder in den Add-on-Optionen, Abschnitt smtp.
     Bis dahin unten von Hand erfassen.</div>
   {% elif mail_rows %}
   <form method="post" action="{{ url_for('invoices', suffix='/dispatch/email') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="run_id" value="{{ run_id }}">
+    <p>Von: {{ mail_sender() }}</p>
     <div class="table-wrap"><table class="cards">
       <thead><tr><th>Senden?</th><th>Beleg</th><th>An</th><th>Betreff</th><th></th></tr></thead>
       <tbody>

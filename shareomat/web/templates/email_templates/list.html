@@ -42,7 +42,7 @@
     Verschlüsselung ssl. 3. Speichern, Add-on neu starten, hier eine Test-E-Mail senden.</p>
   {% else %}
   <p><span class="status-pill status-pill-active">eingerichtet</span> Absender {{ mailbox.sender }} über
-    {{ mailbox.server }}.</p>
+    {{ mailbox.server }} ({{ mailbox.profile }}).</p>
   {% if mailbox.pdf_problem %}
   <div class="error-box"><strong>PDF nicht verfügbar:</strong> {{ mailbox.pdf_problem }} Ohne PDF sendet Shareomat keine
     Belege.</div>

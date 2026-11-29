@@ -601,7 +601,7 @@ def _send_welcome(ctx: RequestContext, assignment_id: int) -> str:
     if not form_bool(ctx, "confirm"):
         raise FormError("Bitte bestätigen, dass Empfänger, Text und PDF geprüft sind.")
     try:
-        sent = send_welcome(ctx.db_path, get_state().runtime.smtp, package, resend=form_bool(ctx, "resend"))
+        sent = send_welcome(ctx.db_path, _leg_smtp(), package, resend=form_bool(ctx, "resend"))
     except WelcomeMailError as exc:
         get_state().set_flash(("Ergebnis unklar — " if exc.uncertain else "Nicht gesendet — ") + str(exc), ok=False)
         return back
@@ -610,9 +610,14 @@ def _send_welcome(ctx: RequestContext, assignment_id: int) -> str:
     return back
 
 
+def _leg_smtp() -> SmtpConfig:
+    """The mailbox of this LEG (its sender profile, else the standard profile, E5)."""
+    from shareomat.database.smtp_profiles import sender_for_current_leg
+    return sender_for_current_leg(get_state().db_path, get_state().runtime).config
+
+
 def _mail_problems() -> list[str]:
-    runtime = get_state().runtime
-    problems = smtp_problems(runtime.smtp if runtime is not None else SmtpConfig())
+    problems = smtp_problems(_leg_smtp())
     reason = pdf_unavailable_reason()
     return problems + ([reason] if reason else [])
 

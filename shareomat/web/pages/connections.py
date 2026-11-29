@@ -17,6 +17,11 @@ Notes:
         POST /<section>/secret               set or delete the password (password again, audit)
         POST /credentials/export             write an encrypted credentials file to the backup folder
         POST /credentials/import             restore one from the backup folder (passphrase)
+        POST /smtp_profile/new               a further e-mail sender (E5)
+        POST /smtp_profile/<id>              change it
+        POST /smtp_profile/<id>/delete       delete it (not while a LEG uses it)
+        POST /smtp_profile/<id>/secret       its password (password again, audit)
+        POST /leg_sender                     the sender of a LEG (form: leg, profile; "" = standard)
         GET  /credentials/<file>             download it (server.py, password again)
 
     A section set by the add-on options or the configuration file is shown
@@ -54,7 +59,19 @@ from shareomat.database.connection_settings import (
     stored_section,
 )
 from shareomat.database.community import leg_row_id_by_key, list_legs, original_leg_row_id
+from shareomat.database.smtp_profiles import (
+    STANDARD_LABEL,
+    SmtpProfileError,
+    choose_leg_profile,
+    delete_profile,
+    get_profile,
+    leg_profile_id,
+    legs_using,
+    list_profiles,
+    save_profile,
+)
 from shareomat.leg_context import use_leg
+from shareomat.secret_store import resolve as resolve_secret, smtp_profile_password_key
 from shareomat.secret_store import SecretStore, SecretStoreError, store_path
 from shareomat.web.rendering import FormError, RequestContext, form_bool, render_page
 from shareomat.web.state import get_state
@@ -104,6 +121,89 @@ def _section_views(ctx: RequestContext) -> list[dict]:
         else:
             views.append(_section_view(ctx, section))
     return views
+
+
+def _profile_views(ctx: RequestContext) -> list[dict]:
+    views = []
+    for profile in list_profiles(ctx.db_path):
+        values = {name: getattr(profile.config, name) for name in SECTIONS["smtp"][1]}
+        _, source = resolve_secret(ctx.db_path, smtp_profile_password_key(profile.id))
+        views.append({"id": profile.id, "name": profile.name, "values": values,
+                      "secret_set": bool(source), "secret_status": _SECRET_SOURCE_TEXT.get(source, "nicht hinterlegt"),
+                      "used_by": legs_using(ctx.db_path, profile.id)})
+    return views
+
+
+def _leg_senders(ctx: RequestContext) -> list[dict]:
+    rows = []
+    for leg in list_legs(ctx.db_path):
+        with use_leg(leg["id"]):
+            rows.append({"key": leg["key"], "name": leg["name"], "profile": leg_profile_id(ctx.db_path)})
+    return rows
+
+
+def _profile_from_form(ctx: RequestContext) -> tuple[str, dict]:
+    values = _values_from_form(ctx, "smtp")
+    return (ctx.form.get("name") or "").strip(), values
+
+
+def _profile_post(ctx: RequestContext, segments: list[str]) -> None:
+    """POST /smtp_profile/...: create, change, delete a further sender or set its password."""
+    try:
+        if segments == ["new"]:
+            name, values = _profile_from_form(ctx)
+            profile_id = save_profile(ctx.db_path, None, name, values)
+            log_event(ctx.db_path, "connection", f"smtp_profile.{profile_id}", "created", f"Absenderprofil «{name}» angelegt")
+            get_state().set_flash(f"Absenderprofil «{name}» angelegt. Das Passwort kann jetzt hinterlegt werden.", ok=True)
+            return
+        if len(segments) < 1 or get_profile(ctx.db_path, segments[0]) is None:
+            raise FormError("Dieses Absenderprofil gibt es nicht.")
+        profile_id = segments[0]
+        if len(segments) == 1:
+            name, values = _profile_from_form(ctx)
+            save_profile(ctx.db_path, profile_id, name, values)
+            log_event(ctx.db_path, "connection", f"smtp_profile.{profile_id}", "changed", f"Absenderprofil «{name}» gespeichert")
+            get_state().set_flash(f"Absenderprofil «{name}» gespeichert. Wirkt sofort.", ok=True)
+            return
+        if segments[1:] == ["delete"]:
+            delete_profile(ctx.db_path, profile_id)
+            log_event(ctx.db_path, "connection", f"smtp_profile.{profile_id}", "deleted", "Absenderprofil gelöscht")
+            get_state().set_flash("Absenderprofil gelöscht.", ok=True)
+            return
+        if segments[1:] == ["secret"]:
+            key = smtp_profile_password_key(profile_id)
+            store = SecretStore(store_path(ctx.db_path))
+            if ctx.form.get("delete") == "1":
+                if store.delete(key):
+                    log_event(ctx.db_path, "secrets", key, "deleted", "Passwort eines Absenderprofils gelöscht")
+                get_state().set_flash("Passwort gelöscht.", ok=True)
+                return
+            value = (ctx.form.get("secret") or "").strip()
+            if not value:
+                raise FormError("Bitte das neue Passwort eingeben.")
+            store.set(key, value)
+            log_event(ctx.db_path, "secrets", key, "changed", "Passwort eines Absenderprofils neu hinterlegt")
+            get_state().set_flash("Passwort hinterlegt.", ok=True)
+            return
+    except (SmtpProfileError, SecretStoreError) as exc:
+        raise FormError(str(exc))
+    raise FormError("Unbekannte Aktion.")
+
+
+def _choose_leg_sender(ctx: RequestContext) -> None:
+    key = (ctx.form.get("leg") or "").strip()
+    row_id = leg_row_id_by_key(ctx.db_path, key)
+    if row_id is None:
+        raise FormError("Diese LEG gibt es nicht.")
+    profile_id = (ctx.form.get("profile") or "").strip()
+    with use_leg(row_id):
+        try:
+            choose_leg_profile(ctx.db_path, profile_id)
+        except SmtpProfileError as exc:
+            raise FormError(str(exc))
+    label = STANDARD_LABEL if not profile_id else f"Profil {get_profile(ctx.db_path, profile_id).name}"
+    log_event(ctx.db_path, "connection", f"leg_sender.{key}", "changed", f"Absender von {key}: {label}")
+    get_state().set_flash(f"Absender von {key}: {label}. Wirkt sofort.", ok=True)
 
 
 def _leg_of_form(ctx: RequestContext, section: str):
@@ -250,6 +350,7 @@ def handle_get(ctx: RequestContext) -> str:
     return render_page(
         "connections/edit.html", ctx, "connections",
         sections=_section_views(ctx), smtp_security_modes=SMTP_SECURITY_MODES,
+        smtp_profiles=_profile_views(ctx), leg_senders=_leg_senders(ctx), standard_label=STANDARD_LABEL,
         credential_files=_credential_files(ctx), min_passphrase=MIN_PASSPHRASE,
     )
 
@@ -261,6 +362,12 @@ def handle_post(ctx: RequestContext) -> str | None:
         return None
     if segments == ["credentials", "import"]:
         _import_credentials(ctx)
+        return None
+    if segments[:1] == ["smtp_profile"]:
+        _profile_post(ctx, segments[1:])
+        return None
+    if segments == ["leg_sender"]:
+        _choose_leg_sender(ctx)
         return None
     if len(segments) == 1 and segments[0] in SECTIONS:
         with _leg_of_form(ctx, segments[0]):

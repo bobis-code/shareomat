@@ -224,8 +224,10 @@ def _form_participant(ctx: RequestContext) -> str:
 
 
 def _smtp() -> SmtpConfig | None:
+    """The mailbox of this LEG (its sender profile, else the standard profile, E5)."""
+    from shareomat.database.smtp_profiles import sender_for_current_leg
     runtime = get_state().runtime
-    return runtime.smtp if runtime is not None else None
+    return sender_for_current_leg(get_state().db_path, runtime).config if runtime is not None else None
 
 
 def _mail_problems() -> list[str]:

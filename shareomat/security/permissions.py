@@ -82,7 +82,8 @@ def required_permission(method: str, route: str, segments: list[str]) -> str:
         return "backup.manage"   # a backup holds all business data: never just "view"
     if route == "legs" and method == "POST":
         return "legs.manage"            # a whole LEG: password again, audit log
-    if route == "connections" and (segments[:1] == ["credentials"] or segments[1:2] == ["secret"]):
+    if route == "connections" and (segments[:1] == ["credentials"] or segments[1:2] == ["secret"]
+                                   or segments[2:3] == ["secret"]):     # also smtp_profile/<id>/secret
         return "secrets.change"         # a password or the credentials file: password again, audit log
     if method != "POST":
         return "account.self" if route == "account" else "view"

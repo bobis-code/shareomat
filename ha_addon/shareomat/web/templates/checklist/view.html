@@ -49,7 +49,7 @@
   {% if email and preview.problems %}
   <div class="error-box"><strong>E-Mail-Versand nicht eingerichtet:</strong>
     <ul style="margin:.3rem 0 0 1.2rem">{% for p in preview.problems %}<li>{{ p }}</li>{% endfor %}</ul>
-    Einrichten unter Home Assistant → Add-on Shareomat → Konfiguration → smtp, danach Add-on neu starten.</div>
+    Einrichten unter System → Verbindungen (E-Mail-Versand bzw. «Absender je LEG») oder in den Add-on-Optionen, Abschnitt smtp.</div>
   {% endif %}
   {% for d in preview.drafts %}
   {% if d.refusal %}
@@ -58,6 +58,7 @@
   <div class="ck-sub" style="margin:12px 0 0">
     <div class="table-wrap"><table>
       <tbody>
+        {% if email %}<tr><th style="width:8rem">Von</th><td>{{ mail_sender() }}</td></tr>{% endif %}
         <tr><th style="width:8rem">An</th><td style="white-space:pre-line">{{ d.to }}</td></tr>
         <tr><th>Betreff</th><td>{{ d.subject }}</td></tr>
         <tr><th>{{ 'Anhang' if email else 'Schreiben' }}</th>

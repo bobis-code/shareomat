@@ -21,7 +21,8 @@
   {% endif %}
   <div class="table-wrap"><table>
     <tbody>
-      <tr><th style="width:9rem">An</th><td>{{ preview.to }}</td></tr>
+      <tr><th style="width:9rem">Von</th><td>{{ mail_sender() }}</td></tr>
+      <tr><th>An</th><td>{{ preview.to }}</td></tr>
       <tr><th>Betreff</th><td>{{ preview.subject }}</td></tr>
       <tr><th>Anhang</th><td><a href="{{ pdf_url }}" target="_blank">{{ preview.attachment_name }}</a>
         <span class="ts">— Beitrittserklärung und vollständiger Gesellschaftsvertrag, bitte öffnen und prüfen</span></td></tr>
@@ -36,7 +37,7 @@
   {% if problems %}
   <div class="error-box"><strong>E-Mail-Versand nicht eingerichtet:</strong>
     <ul style="margin:.3rem 0 0 1.2rem">{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul>
-    Einrichten unter Home Assistant → Add-on Shareomat → Konfiguration → smtp, danach Add-on neu starten.</div>
+    Einrichten unter System → Verbindungen (E-Mail-Versand bzw. «Absender je LEG») oder in den Add-on-Optionen, Abschnitt smtp.</div>
   {% else %}
   <form method="post" action="{{ url_for('contract', suffix=base + '/welcome') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

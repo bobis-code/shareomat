@@ -149,6 +149,9 @@ Jede LEG hat ein eigenes Swisseldex-Konto (ADR-0018):
 * Der Zeitplan steht unter **Externe Daten**.
 * Die zuerst angelegte LEG behält die Werte aus der Konfigurationsdatei.
 
+Unter **System → Verbindungen → Absender je LEG** versendet jede LEG über das Standardprofil (die
+SMTP-Verbindung) oder über ein eigenes Absenderprofil (ADR-0019).
+
 ## Sicherung wiederherstellen
 
 Eine Sicherung aus **Einstellungen → Sicherung** (`shareomat-sicherung-….zip`) lässt sich ohne

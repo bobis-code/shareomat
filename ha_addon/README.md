@@ -226,6 +226,12 @@ network storage and imports into its own LEG; its schedule is set under **Extern
 metering points, and a new delivery for one LEG no longer stops a billing release in another.
 `python -m shareomat.import_sdat <folder> --leg <key>` reads a folder into a chosen LEG.
 
+Each LEG sends its e-mails from its own sender (0.6.41, ADR-0019). The SMTP connection is the
+standard profile of the installation; **System → Verbindungen → Absender je LEG** adds further
+sender profiles (own mailbox and password) and chooses the profile of each LEG. Several LEGs may
+share one. Every preview shows «Von» before sending, and «Test senden» under E-Mail-Vorlagen of a
+LEG goes through its profile.
+
 ### Automatic Swisseldex sync
 
 Externe Daten → Swisseldex: tick **Automatisch abholen**, choose the interval (1, 3, 6, 12 or
