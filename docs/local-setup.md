@@ -39,6 +39,8 @@ Weboberfläche öffnen: **http://localhost:8099**
 
 Zum Stoppen: `Ctrl+C`, oder in einem zweiten Terminal `docker compose down`.
 Für einen Neustart im Hintergrund: `docker compose up -d`.
+Mit `restart: unless-stopped` startet Docker Shareomat nach einem Absturz und nach dem Hochfahren
+des Rechners neu. Nach `docker compose stop` bleibt er gestoppt.
 
 ---
 
@@ -65,6 +67,62 @@ an. Die SQLite-Datenbank entsteht unter `data/shareomat.db`.
 Weboberfläche öffnen: **http://localhost:8099**
 
 Zum Stoppen: `Ctrl+C` im Terminal.
+
+## Weg 3: Linux-Dienst (systemd)
+
+Für einen Server oder eine VM ohne Docker (ADR-0027). Die Dateien liegen in `deploy/systemd/`.
+Needs verification: Die Dienstdatei ist nur gegen den Code geprüft (Test), noch nicht auf einem
+echten Linux-Rechner gestartet.
+
+1. Systempakete für die PDF-Erzeugung (Debian/Ubuntu, wie im `Dockerfile`):
+
+   ```bash
+   sudo apt install python3 python3-venv libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-liberation
+   ```
+
+2. Eigener Benutzer ohne Anmeldung und der Programmcode:
+
+   ```bash
+   sudo useradd --system --home /var/lib/shareomat --shell /usr/sbin/nologin shareomat
+   sudo git clone https://github.com/bobis-code/shareomat.git /opt/shareomat
+   sudo python3 -m venv /opt/shareomat/.venv
+   sudo /opt/shareomat/.venv/bin/pip install -r /opt/shareomat/requirements.txt
+   ```
+
+3. Konfiguration und Zugangsdaten. Die Zugangsdaten-Datei darf nur `shareomat` lesen; sonst
+   verweigert Shareomat den Start:
+
+   ```bash
+   sudo install -d -m 0750 -o root -g shareomat /etc/shareomat
+   sudo install -m 0640 -o root -g shareomat /opt/shareomat/deploy/systemd/leg_config.yaml /etc/shareomat/leg_config.yaml
+   sudo install -m 0600 -o shareomat -g shareomat /dev/null /etc/shareomat/secrets.yaml
+   ```
+
+   Zugangsdaten (z. B. `swisseldex: {password: …}`) in `/etc/shareomat/secrets.yaml` eintragen.
+
+4. Dienst einrichten und starten:
+
+   ```bash
+   sudo cp /opt/shareomat/deploy/systemd/shareomat.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now shareomat
+   journalctl -u shareomat -f
+   ```
+
+Was der Dienst tut:
+
+* Er läuft als Benutzer `shareomat`. Beschreibbar ist nur `/var/lib/shareomat` (Datenbank,
+  Messdaten, Dokumente, Sicherungen). Der Ordner ist nur für `shareomat` lesbar.
+* Nach einem Absturz startet systemd ihn nach 10 Sekunden neu. `systemctl stop` hält ihn an. Beim
+  Stoppen beenden laufende Anfragen und Abrechnungen sauber.
+* Der Webserver hört nur auf `127.0.0.1:8099`. Für andere Geräte siehe den nächsten Abschnitt.
+* Liegen Sicherungen oder die Rohdatensicherung auf einem eingehängten Speicher, diesen Pfad in
+  der Dienstdatei unter `ReadWritePaths` ergänzen.
+* **Passwort vergessen:** In `/etc/shareomat/leg_config.yaml` `web.reset_login: true` setzen, den
+  Dienst neu starten (`systemctl restart shareomat`). Der Einmal-Code steht dann im Protokoll
+  (`journalctl -u shareomat`). Danach wieder auf `false` setzen.
+* **Sicherung wiederherstellen** in der Oberfläche: Nach der Anforderung `systemctl restart
+  shareomat`.
 
 ## Zugriff von anderen Geräten (HTTPS)
 

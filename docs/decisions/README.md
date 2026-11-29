@@ -129,6 +129,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0026](ADR-0026-automatische-sicherung.md) —
   automatische Sicherung täglich ab 02:00, aus nach dem Update; gelöscht werden nur automatische
   Sicherungen über 14, nie von Hand erstellte, nie Messdaten
+* [ADR-0027](ADR-0027-linux-dienst-und-docker-neustart.md) —
+  Linux-Dienst (systemd) mit eigenem Benutzer und gehärtetem Datenordner; Docker startet nach einem
+  Absturz neu (`unless-stopped`)
 
 ## Verbindlichkeit
 

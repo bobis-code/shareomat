@@ -1,0 +1,28 @@
+# Technische Konfiguration für den Linux-Dienst (deploy/systemd/shareomat.service).
+# Nach /etc/shareomat/leg_config.yaml kopieren. Zugangsdaten (Passwörter, Token)
+# gehören nicht hierher, sondern nach /etc/shareomat/secrets.yaml (Rechte 0600).
+# Stammdaten (Gemeinschaft, Teilnehmer, Messpunkte, Tarife) stehen in der
+# Datenbank und werden in der Weboberfläche gepflegt.
+
+paths:
+  inbox: "/var/lib/shareomat/inbox"
+  archive: "/var/lib/shareomat/archive"
+  reports: "/var/lib/shareomat/reports"
+  state: "/var/lib/shareomat/state"
+  share_inbox: ""
+  backups: "/var/lib/shareomat/backups"
+
+web:
+  enabled: true
+  port: 8099
+  # Nur dieser Rechner. Zugriff von anderen Geräten über einen HTTPS-Proxy
+  # (Caddy, nginx, Traefik) oder Tailscale HTTPS; den Proxy hier eintragen.
+  bind: "127.0.0.1"
+  http_clients: []
+  trusted_proxies: []
+  # Passwort vergessen: auf true setzen, Dienst neu starten, Einmal-Code steht
+  # im Protokoll (journalctl -u shareomat). Danach wieder auf false.
+  reset_login: false
+
+mqtt:
+  enabled: false

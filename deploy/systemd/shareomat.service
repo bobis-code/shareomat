@@ -1,0 +1,56 @@
+# Shareomat als Linux-Dienst (systemd), ohne Home Assistant und ohne Docker.
+# Anleitung: docs/local-setup.md, «Weg 3: Linux-Dienst». ADR-0027.
+#
+# Erwartet:
+#   /opt/shareomat            der Programmcode (git clone) mit .venv (python -m venv .venv)
+#   /etc/shareomat/           leg_config.yaml und secrets.yaml (0600, Besitzer shareomat)
+#   /var/lib/shareomat/       Datenbank, Messdaten, Dokumente, Sicherungen (legt systemd an)
+#   Benutzer und Gruppe «shareomat» ohne Anmeldung:
+#     useradd --system --home /var/lib/shareomat --shell /usr/sbin/nologin shareomat
+
+[Unit]
+Description=Shareomat (LEG/ZEV-Abrechnung)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=shareomat
+Group=shareomat
+WorkingDirectory=/opt/shareomat
+Environment=SHAREOMAT_CONFIG_PATH=/etc/shareomat/leg_config.yaml
+Environment=SHAREOMAT_SECRETS_PATH=/etc/shareomat/secrets.yaml
+Environment=SHAREOMAT_DB_PATH=/var/lib/shareomat/shareomat.db
+Environment=SHAREOMAT_TZ=Europe/Zurich
+Environment=TZ=Europe/Zurich
+Environment=SHAREOMAT_LOG_LEVEL=INFO
+ExecStart=/opt/shareomat/.venv/bin/python /opt/shareomat/main.py
+
+# Neustart nach einem Absturz; ein geordneter Stopp (systemctl stop) bleibt gestoppt.
+Restart=on-failure
+RestartSec=10
+# SIGTERM: laufende Anfragen und Abrechnungen beenden sauber (main.py, höchstens 15 s).
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# Daten nur für Shareomat lesbar.
+StateDirectory=shareomat
+StateDirectoryMode=0700
+UMask=0077
+
+# Härtung: nur der Datenordner ist beschreibbar. Liegt paths.backups oder die
+# Rohdatensicherung auf einem eingehängten Speicher, diesen Pfad hier ergänzen.
+ReadWritePaths=/var/lib/shareomat
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
