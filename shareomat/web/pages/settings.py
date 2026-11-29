@@ -64,19 +64,29 @@ RAW_BACKUP_MODES = [
 
 
 def _raw_backup_view(settings) -> dict:
-    """Mode, choosable storages and the state of the chosen one (mounts an automount to check it)."""
+    """Mode, choosable storages and the state of the chosen one, from the mount table only.
+
+    The page never touches the storage itself: listing it mounts an automount, and a sleeping or
+    unreachable NAS made the page (the first page of «System») wait for a long time. The real check
+    is «Speicher testen» and every raw backup (resolve_target there mounts it first).
+    """
+    mounts = network_mounts()
     view = {"mode": settings.raw_backup_mode, "mount": settings.raw_backup_mount,
-            "subdir": settings.raw_backup_subdir or DEFAULT_SUBDIR, "mounts": network_mounts(),
-            "target": "", "status": ""}
+            "subdir": settings.raw_backup_subdir or DEFAULT_SUBDIR, "mounts": mounts,
+            "target": "", "status": "", "idle": False}
     if settings.raw_backup_mount:
+        mount = next((m for m in mounts if m.name == settings.raw_backup_mount), None)
         try:
-            target = resolve_target(settings.raw_backup_mount, view["subdir"])
+            subdir = validate_subdir(view["subdir"])
         except RawBackupError as exc:
             view["status"] = str(exc)
+            return view
+        if mount is None:
+            view["status"] = (f"Netzwerkspeicher «{settings.raw_backup_mount}» ist in Home Assistant nicht (mehr) "
+                              "als Freigabe eingerichtet. Keine Sicherung auf den lokalen Speicher.")
         else:
-            view["target"] = str(target.base)
-            view["source"] = target.mount.source
-            view["fstype"] = target.mount.fstype
+            view.update(target=str(mount.path / subdir), source=mount.source, fstype=mount.fstype,
+                        idle=not mount.mounted)
     return view
 
 

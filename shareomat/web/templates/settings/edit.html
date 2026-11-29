@@ -16,7 +16,8 @@
   {% endif %}
   {% if raw_backup.target %}
   <p class="ts">Ziel: <span style="font-family:monospace">{{ raw_backup.target }}/JJJJ-MM/</span>
-    ({{ raw_backup.fstype }}, {{ raw_backup.source }})</p>
+    ({% if raw_backup.idle %}gerade nicht eingebunden; Home Assistant bindet ihn bei der nächsten Sicherung ein{% else %}{{ raw_backup.fstype }}, {{ raw_backup.source }}{% endif %}).
+    Ob er erreichbar ist, zeigt «Speicher testen».</p>
   {% elif raw_backup.status %}
   <div class="notice-err">{{ raw_backup.status }}</div>
   {% endif %}

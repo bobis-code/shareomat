@@ -240,6 +240,10 @@ password, and restart the add-on. The backup is checked at once; the restart res
 anything else runs. The current state is moved to `vor-wiederherstellung-<time>/`, never deleted. A
 backup from another computer must first be copied to `share/shareomat/backups` (e.g. via Samba).
 
+Opening **Einstellungen** (the first page of «System») no longer wakes up the network storage of the
+raw backup (0.6.49): it only reads which storages are mounted. A sleeping NAS made the page wait.
+Whether the storage is reachable shows «Speicher testen»; every raw backup checks it anyway.
+
 Each LEG has its own Swisseldex account (ADR-0018). The first LEG keeps the add-on options, its
 receive folder and its raw backup folder. A further LEG is set up under **System → Verbindungen**
 only, receives into `state/swisseldex-<key>`, backs up into `<subfolder>/<key>` on the same

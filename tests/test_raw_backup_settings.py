@@ -131,3 +131,19 @@ def test_permission_is_its_own():
     assert required_permission("POST", "settings", ["raw_backup"]) == "raw_backup.configure"
     assert required_permission("POST", "settings", ["raw_backup", "test"]) == "raw_backup.configure"
     assert required_permission("GET", "settings", []) == "view"
+
+
+def test_opening_the_page_never_touches_the_storage(server, storage, monkeypatch):  # noqa: F811
+    """A sleeping NAS made «System» (this page) wait: loading it reads the mount table only."""
+    root, mount = storage
+    a = _setup_admin(server)
+    assert _save(a)[0] == 303                                          # saved with a storage test (touches it)
+    touched: list = []
+    monkeypatch.setattr(rb, "_touch_mount", lambda path: touched.append(path))
+    monkeypatch.setattr(settings_page, "resolve_target", lambda *a, **k: touched.append("resolve"))
+    status, _, html = a.get("/settings")
+    assert status == 200 and touched == []
+    assert str(root / "omv" / "swisseldex-rohdaten") in html and "cifs" in html
+    mount(False)                                                       # automount idle: not an error
+    status, _, html = a.get("/settings")
+    assert status == 200 and touched == [] and "gerade nicht eingebunden" in html
