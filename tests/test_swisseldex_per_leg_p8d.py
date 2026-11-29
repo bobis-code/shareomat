@@ -157,8 +157,8 @@ def test_originals_of_a_further_leg_are_kept_apart_in_the_backup(legs, tmp_path)
     for folder in (own, other):
         folder.mkdir(parents=True)
         (folder / "gleich.xml").write_bytes(folder.parent.name.encode())
-    from shareomat.web.pages.settings import _originals
-    originals = _originals(RequestContext(method="GET", ingress_path=""))
+    from shareomat.backup_job import _originals
+    originals = _originals(runtime)
     assert (other / "gleich.xml", "leg-0002") in originals and own / "gleich.xml" in originals
     info = create_backup(db, tmp_path / "sicherungen", originals=originals)
     with zipfile.ZipFile(info.path) as archive:

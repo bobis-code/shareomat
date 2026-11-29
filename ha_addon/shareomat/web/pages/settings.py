@@ -12,6 +12,7 @@ Purpose:
     POST /settings                 save processing settings
     POST /settings/backup          create a backup (password if the last entry is older than 10 min)
     POST /settings/backup/confirm  only confirm the password, so existing backups can be downloaded
+    POST /settings/backup/auto     the automatic backup: on/off, hour, how many are kept (ADR-0026)
     POST /settings/backup/restore  check a backup and have the next start restore it (name; the password
                                    every time, ADR-0025)
     POST /settings/backup/restore_cancel  withdraw that request
@@ -38,13 +39,21 @@ from shareomat.core.collector.raw_backup import (
     resolve_target,
     validate_subdir,
 )
+from shareomat.backup_job import make_backup
 from shareomat.database.audit import log_event
+from shareomat.database.auto_backup import (
+    KEEP_MAX,
+    KEEP_MIN,
+    AutoBackupSettings,
+    get_auto_backup,
+    last_run,
+    save_auto_backup,
+)
 from shareomat.database.backup import (
     BackupError,
     RestoreError,
     backup_dir,
     cancel_restore,
-    create_backup,
     find_backup,
     last_restore_result,
     list_backups,
@@ -161,11 +170,6 @@ def _save_raw_backup(ctx: RequestContext) -> None:
                               ok=False)
 
 
-def _documents_dir(ctx: RequestContext):
-    from shareomat.web.pages.contract import documents_dir
-    return documents_dir(ctx.db_path)
-
-
 def handle_get(ctx: RequestContext) -> str:
     """Render the raw backup and backup cards and a read-only technical-config summary.
 
@@ -185,34 +189,40 @@ def handle_get(ctx: RequestContext) -> str:
         raw_backup=_raw_backup_view(settings), raw_backup_modes=RAW_BACKUP_MODES,
         raw_backup_check=get_state().get().get("raw_backup_check"),
         restore_pending=pending_restore(ctx.db_path), restore_result=last_restore_result(ctx.db_path),
+        auto_backup=get_auto_backup(ctx.db_path), auto_backup_last=last_run(ctx.db_path),
+        auto_keep_range=(KEEP_MIN, KEEP_MAX),
     )
-
-
-def _originals(ctx: RequestContext) -> list:
-    """Received Swisseldex originals without a verified copy on the network storage (concept 15.1)."""
-    from shareomat.core.collector.swisseldex_receiver import originals_without_verified_copy
-    state = ctx.runtime.paths.state
-    originals: list = list(originals_without_verified_copy(state / "swisseldex"))
-    # Further LEGs (P8d): state/swisseldex-<key>, kept in the backup under originals/<key>/.
-    for folder in sorted(state.glob("swisseldex-leg-*")):
-        if folder.is_dir() and not folder.is_symlink():
-            key = folder.name[len("swisseldex-"):]
-            originals.extend((path, key) for path in originals_without_verified_copy(folder))
-    return originals
 
 
 def _create_backup(ctx: RequestContext) -> None:
     if ctx.runtime is None:
         raise FormError("Keine Laufzeitkonfiguration: Sicherungsordner unbekannt.")
     try:
-        info = create_backup(ctx.db_path, backup_dir(ctx.runtime), documents_dir=_documents_dir(ctx),
-                             originals=_originals(ctx))
+        info = make_backup(ctx.db_path, ctx.runtime)
     except BackupError as exc:
         raise FormError(f"Sicherung nicht erstellt: {exc}")
     except OSError as exc:
         raise FormError(f"Sicherung nicht erstellt: Ordner nicht beschreibbar ({exc.strerror or exc}).")
     log_event(ctx.db_path, "backup", info.name, "created", f"{info.size} Bytes")
     get_state().set_flash(f"Sicherung erstellt und geprüft: {info.name}.", ok=True)
+
+
+def _save_auto_backup(ctx: RequestContext) -> None:
+    before = get_auto_backup(ctx.db_path)
+    try:
+        hour = int(ctx.form.get("auto_backup_hour", ""))
+        keep = int(ctx.form.get("auto_backup_keep", ""))
+    except ValueError:
+        raise FormError("Uhrzeit und Anzahl bitte als ganze Zahl angeben.")
+    try:
+        after = save_auto_backup(ctx.db_path, AutoBackupSettings(enabled=ctx.form.get("auto_backup_enabled") == "on",
+                                                                 hour=hour, keep=keep))
+    except ValueError as exc:
+        raise FormError(str(exc))
+    describe = lambda s: f"{'ein' if s.enabled else 'aus'}, {s.hour:02d}:00 Uhr, {s.keep} aufbewahrt"  # noqa: E731
+    log_event(ctx.db_path, "backup", "auto", "settings", f"vorher: {describe(before)}; neu: {describe(after)}")
+    get_state().set_flash("Automatische Sicherung " + (f"eingeschaltet: täglich ab {after.hour:02d}:00 Uhr, die "
+                          f"letzten {after.keep} bleiben." if after.enabled else "ausgeschaltet."), ok=True)
 
 
 def _restore_warning(name: str) -> str:
@@ -267,6 +277,9 @@ def handle_post(ctx: RequestContext) -> str | None:
         return None
     if ctx.segments == ["raw_backup", "test"]:
         _test_raw_backup(ctx)
+        return None
+    if ctx.segments == ["backup", "auto"]:
+        _save_auto_backup(ctx)
         return None
     if ctx.segments == ["backup", "restore"]:
         _request_restore(ctx)

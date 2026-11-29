@@ -244,6 +244,12 @@ Opening **Einstellungen** (the first page of «System») no longer wakes up the 
 raw backup (0.6.49): it only reads which storages are mounted. A sleeping NAS made the page wait.
 Whether the storage is reachable shows «Speicher testen»; every raw backup checks it anyway.
 
+**Automatic backup** (0.6.50, ADR-0026): off after the update; switch it on under **Einstellungen →
+Sicherung**. Daily from 02:00 (made up the same day if Shareomat was not running), into
+`/share/shareomat/backups`. The last 14 automatic backups are kept; only automatic ones
+(`shareomat-sicherung-auto-…`) are deleted, oldest first and only after a new one is written and
+checked. Backups made by hand are never deleted, and no measured value is ever deleted with a backup.
+
 Each LEG has its own Swisseldex account (ADR-0018). The first LEG keeps the add-on options, its
 receive folder and its raw backup folder. A further LEG is set up under **System → Verbindungen**
 only, receives into `state/swisseldex-<key>`, backs up into `<subfolder>/<key>` on the same

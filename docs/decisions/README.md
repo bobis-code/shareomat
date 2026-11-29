@@ -126,6 +126,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0025](ADR-0025-wiederherstellung-in-der-oberflaeche.md) —
   Wiederherstellung in der Oberfläche anfordern (geprüft, Passwort jedes Mal), ausgeführt beim
   nächsten Start vor allem anderen; Zur-Seite-Legen alles oder nichts
+* [ADR-0026](ADR-0026-automatische-sicherung.md) —
+  automatische Sicherung täglich ab 02:00, aus nach dem Update; gelöscht werden nur automatische
+  Sicherungen über 14, nie von Hand erstellte, nie Messdaten
 
 ## Verbindlichkeit
 

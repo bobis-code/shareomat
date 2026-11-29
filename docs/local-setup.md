@@ -185,6 +185,18 @@ Unter **System → Benutzer** lassen sich weitere Konten anlegen (ADR-0020):
 * Jedes Konto bekommt pro LEG eine Rolle. Ohne Rolle hat es keinen Zugang zu der LEG.
 * Gesperrt wird statt gelöscht.
 
+## Automatische Sicherung
+
+Unter **Einstellungen → Sicherung → Automatische Sicherung** (ADR-0026):
+
+* Einschalten, Uhrzeit (Standard 02:00) und Anzahl (Standard 14) wählen. Gilt sofort.
+* Täglich ab der Uhrzeit entsteht `shareomat-sicherung-auto-<Zeit>.zip`, geprüft wie jede Sicherung.
+  Lief Shareomat zu der Zeit nicht, holt er sie am selben Tag nach.
+* Sind mehr automatische Sicherungen da als eingestellt, löscht Shareomat die älteste, erst nach
+  einer neuen, geprüften Sicherung. Von Hand erstellte Sicherungen löscht er nie.
+* Die Messdaten sind davon nicht betroffen: Jede Sicherung enthält sie vollständig, und
+  `metering.db` selbst wird nie gekürzt.
+
 ## Sicherung wiederherstellen
 
 Eine Sicherung aus **Einstellungen → Sicherung** (`shareomat-sicherung-….zip`) lässt sich ohne

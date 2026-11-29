@@ -58,7 +58,9 @@ from shareomat.database.metering import init_metering_db, metering_db_path
 from shareomat.database.sqlite import _SCHEMA_VERSION, now_iso
 
 BACKUP_FORMAT = 1
-_NAME = re.compile(r"^shareomat-sicherung-(\d{8}T\d{6}Z)\.zip$")
+# By hand: shareomat-sicherung-<time>.zip; automatic (ADR-0026): shareomat-sicherung-auto-<time>.zip.
+_NAME = re.compile(r"^shareomat-sicherung-(auto-)?(\d{8}T\d{6}Z)\.zip$")
+AUTO_PREFIX = "auto-"
 _DOCUMENT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _DB_ENTRY = "shareomat.db"
 _METERING_ENTRY = "metering.db"
@@ -96,6 +98,7 @@ class BackupInfo:
     path: Path
     size: int
     created_at: datetime
+    automatic: bool = False       # made by the daily schedule; only these are ever deleted (ADR-0026)
 
 
 def backup_dir(runtime) -> Path:
@@ -396,14 +399,17 @@ def _move_aside(db_path: Path, stamp: str) -> Path | None:
 
 def create_backup(
     db_path: Path, target_dir: Path, *, documents_dir: Path | None = None, now: datetime | None = None,
-    originals: list[Path | tuple[Path, str]] | None = None,
+    originals: list[Path | tuple[Path, str]] | None = None, automatic: bool = False,
 ) -> BackupInfo:
-    """Write one verified backup ZIP into target_dir and return it. Raises BackupError; leaves nothing half-written."""
+    """Write one verified backup ZIP into target_dir and return it. Raises BackupError; leaves nothing half-written.
+
+    automatic=True names it shareomat-sicherung-auto-<time>.zip (the daily schedule, ADR-0026).
+    """
     db_path = Path(db_path)
     if not db_path.is_file():
         raise BackupError("Die Datenbank wurde nicht gefunden.")
     created = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(microsecond=0)
-    name = f"shareomat-sicherung-{created.strftime('%Y%m%dT%H%M%SZ')}.zip"
+    name = f"shareomat-sicherung-{AUTO_PREFIX if automatic else ''}{created.strftime('%Y%m%dT%H%M%SZ')}.zip"
     target_dir = Path(target_dir)
     with _LOCK:
         return _create_locked(db_path, target_dir, name, created, documents_dir, originals or [])
@@ -471,15 +477,17 @@ def _create_locked(db_path: Path, target_dir: Path, name: str, created: datetime
         if final.exists():
             raise BackupError("Eine Sicherung mit diesem Zeitstempel besteht bereits. Bitte kurz warten.")
         os.replace(part, final)
-    return BackupInfo(name=name, path=final, size=final.stat().st_size, created_at=created)
+    return BackupInfo(name=name, path=final, size=final.stat().st_size, created_at=created,
+                      automatic=name.startswith("shareomat-sicherung-" + AUTO_PREFIX))
 
 
 def _info(path: Path) -> BackupInfo | None:
     match = _NAME.match(path.name)
     if match is None or path.is_symlink() or not path.is_file():
         return None
-    created = datetime.strptime(match.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
-    return BackupInfo(name=path.name, path=path, size=path.stat().st_size, created_at=created)
+    created = datetime.strptime(match.group(2), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+    return BackupInfo(name=path.name, path=path, size=path.stat().st_size, created_at=created,
+                      automatic=match.group(1) is not None)
 
 
 def list_backups(target_dir: Path) -> list[BackupInfo]:
@@ -489,6 +497,23 @@ def list_backups(target_dir: Path) -> list[BackupInfo]:
         return []
     found = [info for info in (_info(p) for p in target_dir.iterdir()) if info is not None]
     return sorted(found, key=lambda info: info.created_at, reverse=True)
+
+
+def prune_automatic_backups(target_dir: Path, keep: int) -> list[str]:
+    """Delete the oldest automatic backups beyond `keep`; returns the deleted names (ADR-0026).
+
+    Only files named shareomat-sicherung-auto-<time>.zip in target_dir itself, never a backup made by
+    hand, never a link. At least one automatic backup always stays.
+    """
+    keep = max(1, int(keep))
+    automatic = [info for info in list_backups(target_dir) if info.automatic]    # newest first
+    deleted: list[str] = []
+    for info in automatic[keep:]:
+        if info.path.is_symlink() or info.path.parent != Path(target_dir):
+            continue
+        info.path.unlink()
+        deleted.append(info.name)
+    return deleted
 
 
 def find_backup(target_dir: Path, name: str) -> BackupInfo | None:

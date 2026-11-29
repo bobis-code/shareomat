@@ -133,6 +133,41 @@
     </div>
   </form>
 
+  <h3 style="margin-top:16px">Automatische Sicherung</h3>
+  <p class="ts">{% if auto_backup.enabled %}Eingeschaltet: täglich ab {{ '%02d'|format(auto_backup.hour) }}:00 Uhr,
+    die letzten {{ auto_backup.keep }} automatischen Sicherungen bleiben.{% else %}Ausgeschaltet.{% endif %}
+    {% if auto_backup_last %}Letzter Lauf {{ auto_backup_last.at.astimezone().strftime('%d.%m.%Y %H:%M') }}:
+    <span class="status-pill {{ 'status-pill-active' if auto_backup_last.ok else 'status-pill-inactive' }}">{{ 'erstellt' if auto_backup_last.ok else 'fehlgeschlagen' }}</span>
+    {{ auto_backup_last.message }}{% endif %}</p>
+  <form class="form-card" method="post" action="{{ url_for('settings', suffix='/backup/auto') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field checkbox-row">
+      <input type="checkbox" id="auto_backup_enabled" name="auto_backup_enabled" {{ 'checked' if auto_backup.enabled }}>
+      <label for="auto_backup_enabled" style="margin:0">Jeden Tag automatisch eine Sicherung erstellen</label>
+    </div>
+    <div class="field">
+      <label for="auto_backup_hour">Ab Uhrzeit</label>
+      <select id="auto_backup_hour" name="auto_backup_hour">
+        {% for h in range(24) %}<option value="{{ h }}" {{ 'selected' if h == auto_backup.hour }}>{{ '%02d'|format(h) }}:00</option>{% endfor %}
+      </select>
+      <div class="field-hint">Lief Shareomat zu dieser Zeit nicht, holt er die Sicherung am selben Tag nach.</div>
+    </div>
+    <div class="field">
+      <label for="auto_backup_keep">Automatische Sicherungen aufbewahren</label>
+      <input type="number" id="auto_backup_keep" name="auto_backup_keep" min="{{ auto_keep_range[0] }}" max="{{ auto_keep_range[1] }}" value="{{ auto_backup.keep }}">
+      <div class="field-hint">Gelöscht werden nur automatische Sicherungen, die älteste zuerst und erst nach einer
+        neuen, geprüften Sicherung. Von Hand erstellte bleiben immer. Die Messdaten sind davon nicht betroffen: Jede
+        Sicherung ist eine vollständige Kopie, die Messdaten selbst werden nie gelöscht.</div>
+    </div>
+    {% if backup_password_needed %}
+    <div class="field">
+      <label for="auto_backup_password">Ihr Shareomat-Passwort (zur Bestätigung)</label>
+      <input type="password" id="auto_backup_password" name="confirm_password" autocomplete="current-password" required>
+    </div>
+    {% endif %}
+    <div class="actions-row"><button type="submit">Speichern</button></div>
+  </form>
+
   {% if backups %}
   <div class="table-wrap">
     <table style="margin-top:12px">
@@ -140,7 +175,7 @@
       <tbody>
         {% for b in backups %}
         <tr>
-          <td style="font-family:monospace">{{ b.name }}</td>
+          <td style="font-family:monospace">{{ b.name }}{% if b.automatic %} <span class="status-pill">automatisch</span>{% endif %}</td>
           <td class="ts">{{ b.created_at.astimezone().strftime('%d.%m.%Y %H:%M') }}</td>
           <td class="ts">{{ '%.1f'|format(b.size / 1048576) }} MB</td>
           <td>{% if not backup_password_needed %}<a class="btn-small btn-secondary"
@@ -160,7 +195,7 @@
     <button type="submit" class="btn-secondary">Passwort bestätigen</button>
   </form>
   {% endif %}
-  <p class="field-hint" style="margin-top:8px">Alte Sicherungen löscht Shareomat nie selbst. Nicht mehr
+  <p class="field-hint" style="margin-top:8px">Von Hand erstellte Sicherungen löscht Shareomat nie. Nicht mehr
     benötigte Dateien bitte im Ordner von Hand entfernen.</p>
 
   {% if not restore_pending %}

@@ -799,6 +799,60 @@ def _start_login_cleanup(db_path: Path) -> None:
                      daemon=True).start()
 
 
+_AUTO_BACKUP_CHECK_SECONDS = 60
+AUTO_BACKUP_FAILED_WARNING = ("Die automatische Sicherung ist fehlgeschlagen. Der Grund steht unter Einstellungen → "
+                              "Sicherung; sie versucht es in einer Stunde wieder.")
+
+
+def _auto_backup_once(db_path: Path, runtime, *, now: datetime | None = None) -> bool:
+    """Make the automatic backup if it is due (ADR-0026); True if one was attempted.
+
+    Old automatic backups are deleted only after the new one is written and checked, never one made by hand.
+    """
+    from shareomat.backup_job import make_backup
+    from shareomat.database.audit import log_event
+    from shareomat.database.auto_backup import get_auto_backup, is_due, last_run, record_run
+    from shareomat.database.backup import BackupError, backup_dir, prune_automatic_backups
+
+    settings = get_auto_backup(db_path)
+    if not is_due(settings, last_run(db_path), now or datetime.now(timezone.utc)):
+        return False
+    try:
+        info = make_backup(db_path, runtime, automatic=True, now=now)
+    except (BackupError, OSError) as exc:
+        message = str(exc) or exc.__class__.__name__
+        logger.error("Automatic backup failed: %s", message)
+        record_run(db_path, False, message, at=now)
+        log_event(db_path, "backup", "auto", "failed", message)
+        get_web_state().add_warning(AUTO_BACKUP_FAILED_WARNING)
+        return True
+    deleted = prune_automatic_backups(backup_dir(runtime), settings.keep)
+    log_event(db_path, "backup", info.name, "created", f"automatisch, {info.size} Bytes")
+    for name in deleted:
+        log_event(db_path, "backup", name, "deleted", f"automatische Sicherung über der Anzahl {settings.keep}")
+    record_run(db_path, True, f"{info.name}" + (f", {len(deleted)} ältere gelöscht" if deleted else ""), at=now)
+    get_web_state().discard_warning(AUTO_BACKUP_FAILED_WARNING)
+    logger.info("Automatic backup written: %s (%d older deleted)", info.name, len(deleted))
+    return True
+
+
+def _auto_backup_daily(db_path: Path, runtime) -> None:
+    """Check once a minute whether the automatic backup is due; switching it on or off works without restart."""
+    while not _SHUTDOWN.wait(_AUTO_BACKUP_CHECK_SECONDS):
+        try:
+            _auto_backup_once(db_path, runtime)
+        except Exception:
+            logger.exception("Automatic backup check failed; it runs again in a minute")
+
+
+def _start_auto_backup(db_path: Path, runtime, shutdown: _ShutdownSequence) -> None:
+    thread = threading.Thread(target=_auto_backup_daily, args=(db_path, runtime), name="shareomat-auto-backup",
+                              daemon=True)
+    thread.start()
+    # A backup that is running gets the rest of the drain time to finish (it never leaves a half file).
+    shutdown.add("automatic backup", lambda: thread.join(timeout=_drain_seconds_left()))
+
+
 def _prepare_login(db_path, runtime) -> None:
     """No account yet (or a reset was requested): write a fresh one-time setup code to the log."""
     from shareomat.database.auth import issue_setup_code, request_login_reset
@@ -1010,6 +1064,7 @@ def _start_and_serve(shutdown: _ShutdownSequence) -> None:
     if _SHUTDOWN.is_set():
         return
 
+    _start_auto_backup(db_path, runtime, shutdown)
     _check_configuration(runtime, db_path)
     get_web_state().update(status="ok")
     if mqtt_client is not None:

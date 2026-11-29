@@ -36,7 +36,9 @@ _CONNECTION_FIELDS = {
     "mqtt": ("enabled", "broker", "port", "username", "topic_prefix", "tls_enabled"),
     "swisseldex": ("enabled", "host", "port", "username"),
 }
-INSTALLATION_KEYS = frozenset({"raw_backup_mode", "raw_backup_mount", "raw_backup_subdir"}
+INSTALLATION_KEYS = frozenset({"raw_backup_mode", "raw_backup_mount", "raw_backup_subdir",
+                               # The automatic backup (ADR-0026, shareomat.database.auto_backup).
+                               "auto_backup_enabled", "auto_backup_hour", "auto_backup_keep", "auto_backup_last_run"}
                               | {f"connection.{s}.{n}" for s in ("smtp", "mqtt") for n in _CONNECTION_FIELDS[s]})
 
 # Further e-mail senders (E5, shareomat.database.smtp_profiles): smtp_profile.<id>.<field>, per installation.
