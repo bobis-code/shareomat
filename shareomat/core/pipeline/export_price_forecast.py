@@ -22,6 +22,7 @@ Part of:
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -37,14 +38,25 @@ from shareomat.models.external_data import DayAheadPricePoint
 logger = logging.getLogger(__name__)
 
 
-def fetch_and_persist_day_ahead_prices(db_path: Path, *, api_token: str, horizon_days: int = 7) -> int:
-    """Fetch native-resolution day-ahead prices for the next `horizon_days`
-    and persist them. Returns 0 (no error) if the token is missing/invalid
-    or ENTSO-E/SNB are unreachable - graceful degradation, same convention
-    as shareomat.adapters.priceProvider.PriceProviderError on the Emsomat
-    side: caller falls back to whatever was already persisted, never crashes."""
+@dataclass(frozen=True)
+class DayAheadFetch:
+    """What one fetch did: points written, the EUR/CHF rate used and whether it came from the SNB."""
+
+    written: int
+    eur_chf_rate: Decimal | None = None
+    rate_from_snb: bool = False
+    error: str = ""
+
+
+def fetch_day_ahead_prices(db_path: Path, *, api_token: str, horizon_days: int = 7) -> DayAheadFetch:
+    """Fetch native-resolution day-ahead prices for the next `horizon_days` and persist them.
+
+    Never raises for a missing token or an unreachable ENTSO-E/SNB: written is 0 and error says why.
+    Without the SNB rate the neutral 1.0 is used (rate_from_snb False): the CHF values are then
+    only approximate, which the price list on «Externe Daten» says.
+    """
     if not api_token:
-        return 0
+        return DayAheadFetch(0, error="Kein ENTSO-E-Token hinterlegt.")
 
     now = datetime.now(timezone.utc)
     horizon_end = now + timedelta(days=horizon_days)
@@ -53,9 +65,9 @@ def fetch_and_persist_day_ahead_prices(db_path: Path, *, api_token: str, horizon
         prices = download_day_ahead_prices(now, horizon_end, api_token=api_token)
     except MarketForecastError as exc:
         logger.warning("ENTSO-E day-ahead price fetch failed: %s", exc)
-        return 0
+        return DayAheadFetch(0, error=f"ENTSO-E: {exc}")
     if not prices:
-        return 0
+        return DayAheadFetch(0, error="ENTSO-E hat für diesen Zeitraum keine Preise geliefert.")
 
     try:
         rates = download_exchange_rates(now.strftime("%Y-%m"), horizon_end.strftime("%Y-%m"))
@@ -76,4 +88,10 @@ def fetch_and_persist_day_ahead_prices(db_path: Path, *, api_token: str, horizon
     ]
     written = save_day_ahead_prices(db_path, points)
     logger.info("ENTSO-E day-ahead prices persisted: %d native-resolution point(s)", written)
-    return written
+    return DayAheadFetch(written, eur_chf_rate=eur_chf_rate, rate_from_snb=bool(rates))
+
+
+def fetch_and_persist_day_ahead_prices(db_path: Path, *, api_token: str, horizon_days: int = 7) -> int:
+    """Like fetch_day_ahead_prices(), returning only how many points were written (0 on any failure):
+    graceful degradation for the Emsomat clock, which falls back to what was already persisted."""
+    return fetch_day_ahead_prices(db_path, api_token=api_token, horizon_days=horizon_days).written

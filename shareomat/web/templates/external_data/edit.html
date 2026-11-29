@@ -148,6 +148,39 @@
   {% endif %}
 </div>
 
+<div class="card" id="day-ahead">
+  <h2>Day-Ahead-Preise (ENTSO-E)</h2>
+  <p class="ts">Börsenpreise der Schweiz für heute und morgen, von ENTSO-E in EUR/MWh, umgerechnet in CHF/kWh mit
+    dem SNB-Monatskurs. Für Emsomat und zur Übersicht, <strong>nicht für die Abrechnung</strong>; dafür gilt der
+    BFE-Referenzmarktpreis oben. Ist Emsomat verbunden, holt Shareomat die Preise selbst; sonst hier abrufen.
+    {% if day_ahead.fetched_at %}Zuletzt abgerufen: {{ day_ahead.fetched_at }}.{% endif %}</p>
+  <form class="form-card" method="post" action="{{ url_for('external_data', suffix='/day_ahead') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="actions-row"><button type="submit" class="btn-secondary" {{ 'disabled' if not entsoe_token.set }}>Jetzt abrufen</button></div>
+    {% if not entsoe_token.set %}<div class="field-hint">Dafür zuerst oben den ENTSO-E-Token hinterlegen.</div>{% endif %}
+  </form>
+  {% if day_ahead.days %}
+  <div class="grid" style="margin-top:12px">
+    {% for day in day_ahead.days %}
+    <div>
+      <h3>{{ day.label|capitalize }}, {{ day.date }}</h3>
+      <p class="ts">Tiefst {{ day.min }} · Mittel {{ day.mean }} · Höchst {{ day.max }} CHF/kWh</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Stunde</th><th>CHF/kWh</th></tr></thead>
+        <tbody>
+          {% for row in day.rows %}
+          <tr><td>{{ row.hour }}</td><td>{{ row.price }}{% if row.points > 1 %} <span class="ts">(Mittel aus {{ row.points }} Werten)</span>{% endif %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="ts" style="margin-top:12px">Noch keine Day-Ahead-Preise für heute oder morgen gespeichert.</p>
+  {% endif %}
+</div>
+
 <div class="card" id="swisseldex">
   <h2>Swisseldex Datahub (SDAT-Empfang)</h2>
   {% if sx_legs %}

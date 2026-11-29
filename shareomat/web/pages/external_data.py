@@ -40,7 +40,9 @@ Notes:
 from __future__ import annotations
 
 import os
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
 from zoneinfo import ZoneInfo
 from typing import Callable, TypeVar
 
@@ -245,6 +247,71 @@ def _save_entsoe_token(ctx: RequestContext) -> None:
     get_state().set_flash("ENTSO-E-Token hinterlegt.", ok=True)
 
 
+def _coordinator_prices_store(db_path) -> Path:
+    """coordinator.db next to the database, where the day-ahead prices for Emsomat are kept."""
+    from shareomat.sparkplug.coordinator_store import coordinator_db_path, ensure_separate_from, init_coordinator_db
+    store = coordinator_db_path(db_path)
+    ensure_separate_from(db_path, store)
+    init_coordinator_db(store)
+    return store
+
+
+def _day_ahead_view(db_path) -> dict:
+    """Today's and tomorrow's day-ahead prices (local time), per hour, with min/mean/max per day.
+
+    Shown at the hour; where ENTSO-E publishes finer slots (15 min), the row is their mean and says so.
+    Nothing is created on a GET: without coordinator.db there is simply no list yet.
+    """
+    from shareomat.database.day_ahead_prices import latest_fetched_at, list_day_ahead_prices
+    from shareomat.sparkplug.coordinator_store import coordinator_db_path, init_coordinator_db
+
+    store = coordinator_db_path(db_path)
+    if not store.is_file():
+        return {"days": [], "fetched_at": None}
+    init_coordinator_db(store)
+    today = datetime.now(_LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    points = list_day_ahead_prices(store, start=today.astimezone(timezone.utc),
+                                   end=(today + timedelta(days=2)).astimezone(timezone.utc))
+    by_hour: dict = {}
+    for point in points:
+        local = point.slot_start.astimezone(_LOCAL_TZ)
+        by_hour.setdefault((local.date(), local.hour), []).append(point.price_chf_kwh)
+    days: dict = {}
+    for (day, hour), prices in sorted(by_hour.items()):
+        mean = (sum(prices) / len(prices)).quantize(Decimal("0.0001"))
+        days.setdefault(day, []).append({"hour": f"{hour:02d}:00", "price": mean, "points": len(prices)})
+    view_days = []
+    for day, rows in days.items():
+        values = [row["price"] for row in rows]
+        view_days.append({"date": day.strftime("%d.%m.%Y"), "label": "heute" if day == today.date() else "morgen",
+                          "rows": rows, "min": min(values), "max": max(values),
+                          "mean": (sum(values) / len(values)).quantize(Decimal("0.0001"))})
+    fetched = latest_fetched_at(store)
+    return {"days": view_days, "fetched_at": _local_time(fetched.isoformat()) if fetched else None}
+
+
+def _fetch_day_ahead(ctx: RequestContext) -> None:
+    from shareomat.core.pipeline.export_price_forecast import fetch_day_ahead_prices
+    from shareomat.secret_store import entsoe_api_token
+
+    token = entsoe_api_token(ctx.db_path)
+    if not token:
+        raise FormError("Zuerst oben den ENTSO-E-Token hinterlegen.")
+    result = fetch_day_ahead_prices(_coordinator_prices_store(ctx.db_path), api_token=token)
+    now = datetime.now(timezone.utc)
+    if not result.written:
+        record_import(ctx.db_path, DataImportRecord(source="ENTSO-E", data_type="day_ahead_prices", status="error",
+                                                    fetched_at=now, detail=result.error))
+        get_state().set_flash(f"Day-Ahead-Preise nicht abgerufen (die bisherigen bleiben): {result.error}", ok=False)
+        return
+    rate = (f"EUR/CHF {result.eur_chf_rate.quantize(Decimal('0.0001'))} (SNB-Monatsmittel)" if result.rate_from_snb
+            else "SNB nicht erreichbar, Ersatzkurs 1.0: CHF-Werte nur ungefähr")
+    record_import(ctx.db_path, DataImportRecord(source="ENTSO-E", data_type="day_ahead_prices", status="ok",
+                                                fetched_at=now, detail=f"{result.written} Preis(e), {rate}"))
+    get_state().set_flash(f"Day-Ahead-Preise abgerufen: {result.written} Wert(e), umgerechnet mit {rate}.",
+                          ok=result.rate_from_snb)
+
+
 def handle_get(ctx: RequestContext) -> str:
     """Render settings, fetched-data tables, and the recent-imports log."""
     settings = get_external_data_settings(ctx.db_path)
@@ -264,7 +331,7 @@ def handle_get(ctx: RequestContext) -> str:
     return render_page(
         "external_data/edit.html", ctx, "external_data",
         settings=settings, imports=imports, now_year=date.today().year, entsoe_token=_token_view(ctx.db_path),
-        pv_reference_prices=pv_reference_prices,
+        pv_reference_prices=pv_reference_prices, day_ahead=_day_ahead_view(ctx.db_path),
         exchange_rates=exchange_rates,
         elcom_tariffs=elcom_tariffs,
         swisseldex=sx_view, sx_legs=_sx_legs(ctx.db_path), sx_leg_key=sx_leg_key,
@@ -397,6 +464,10 @@ def _handle_other_post(ctx: RequestContext, action: str) -> str | None:
             f"SNB-Wechselkurse abgerufen und gespeichert: {len(rates)} Monatswert(e) — siehe Tabelle unten.",
             ok=True,
         )
+        return None
+
+    if action == "day_ahead":
+        _fetch_day_ahead(ctx)
         return None
 
     if action == "bfe":

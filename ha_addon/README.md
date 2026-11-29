@@ -250,6 +250,11 @@ Sicherung**. Daily from 02:00 (made up the same day if Shareomat was not running
 (`shareomat-sicherung-auto-…`) are deleted, oldest first and only after a new one is written and
 checked. Backups made by hand are never deleted, and no measured value is ever deleted with a backup.
 
+**Day-ahead prices** (0.6.51): **System → Externe Daten** lists today's and tomorrow's ENTSO-E day-ahead
+prices per hour in CHF/kWh, with low, mean and high per day. «Jetzt abrufen» fetches them also without
+Emsomat (needs the ENTSO-E token). If the SNB rate is not available the page says that the CHF values
+used the neutral 1.0 and are only approximate. Not used for billing; that is the BFE reference price.
+
 Each LEG has its own Swisseldex account (ADR-0018). The first LEG keeps the add-on options, its
 receive folder and its raw backup folder. A further LEG is set up under **System → Verbindungen**
 only, receives into `state/swisseldex-<key>`, backs up into `<subfolder>/<key>` on the same
