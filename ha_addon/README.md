@@ -237,6 +237,11 @@ sender profiles (own mailbox and password) and chooses the profile of each LEG. 
 share one. Every preview shows «Von» before sending, and «Test senden» under E-Mail-Vorlagen of a
 LEG goes through its profile.
 
+MQTT, Sparkplug (Emsomat), the relay and WAN belong to the first LEG (0.6.44, ADR-0022): forecast,
+prices for Emsomat, Live-Energie and the HA sensors always work with it, nothing of another LEG
+reaches your Emsomat. Live-Energie pages of another LEG say that it exists only for the first LEG
+for now. Own connections for further LEGs are not built yet.
+
 ### Automatic Swisseldex sync
 
 Externe Daten → Swisseldex: tick **Automatisch abholen**, choose the interval (1, 3, 6, 12 or

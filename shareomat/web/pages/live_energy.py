@@ -95,8 +95,21 @@ EVIDENCE_LABELS = {
 _DEFAULT_MAX_POWER_W = 17250     # 3 x 25 A x 230 V
 
 
+def _service_of_another_leg() -> bool:
+    """The live layer belongs to the first LEG (ADR-0022); another LEG's pages must not show its values."""
+    service = get_state().live_service
+    db_path = get_state().db_path
+    if service is None or getattr(service, "leg_row_id", None) is None or db_path is None:
+        return False
+    from shareomat.database.community import current_community_row_id
+    from shareomat.database.sqlite import connect
+    with connect(db_path) as conn:
+        return current_community_row_id(conn) != service.leg_row_id
+
+
 def _service():
-    return get_state().live_service
+    """The live layer, or None when it does not run or belongs to another LEG than this page."""
+    return None if _service_of_another_leg() else get_state().live_service
 
 
 def _local(value: datetime | None) -> str:
@@ -169,7 +182,8 @@ def _row_views(service, now: datetime) -> list[dict]:
 def _overview(ctx: RequestContext) -> str:
     service = _service()
     if service is None:
-        return render_page("live_energy/overview.html", ctx, ROUTE, available=False)
+        return render_page("live_energy/overview.html", ctx, ROUTE, available=False,
+                           other_leg=_service_of_another_leg())
     now = service.now()
     status = service.leg_status()
     own = service.own_reading(now=now)

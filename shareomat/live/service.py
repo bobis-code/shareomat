@@ -85,7 +85,11 @@ class LiveStatusService:
         *,
         clock: Callable[[], datetime] = utcnow,
         store: LiveStore | None = None,
+        leg_row_id: int | None = None,
     ) -> None:
+        # The LEG of this live layer (P9, ADR-0022): every read of master data happens in it, also when a
+        # web request of another LEG asks for a reload. None: the default LEG (tests, one LEG).
+        self._leg_row_id = leg_row_id
         self.params = params or LiveParams()
         self.params.validate()
         self._db_path = db_path
@@ -289,9 +293,19 @@ class LiveStatusService:
     # ------------------------------------------------------------------
     # master data
     # ------------------------------------------------------------------
+    @property
+    def leg_row_id(self) -> int | None:
+        return self._leg_row_id
+
+    def _in_leg(self):
+        from contextlib import nullcontext
+
+        from shareomat.leg_context import use_leg
+        return use_leg(self._leg_row_id) if self._leg_row_id is not None else nullcontext()
+
     def reload_masterdata(self) -> None:
         """Re-reads sources and E(t). Called after every admin change."""
-        with self._lock:
+        with self._lock, self._in_leg():
             self._reload_sources()
             self._reload_expected(self._clock())
 
@@ -472,7 +486,7 @@ class LiveStatusService:
     def meter_rows(self, *, now: datetime | None = None) -> list[MeterRow]:
         """One row per meter for the admin page, LEG members first."""
         moment = now or self._clock()
-        with self._lock:
+        with self._lock, self._in_leg():
             try:
                 meters = masterdata.load_meters(self._db_path)
                 meter_states = masterdata.load_meter_states(self._db_path)

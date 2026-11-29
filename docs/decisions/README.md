@@ -114,6 +114,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
   ohne Formulare
 * [ADR-0021](ADR-0021-prognose-aus-metering-db.md) —
   Verbrauchsprognose für Emsomat aus den SDAT-Daten, keine Kopie `meter_readings` mehr
+* [ADR-0022](ADR-0022-mqtt-und-emsomat-gehoeren-zur-ersten-leg.md) —
+  die MQTT- und Emsomat-Verbindung der Installation gehört zur ersten LEG; eigene Verbindungen
+  weiterer LEGs offen
 
 ## Verbindlichkeit
 

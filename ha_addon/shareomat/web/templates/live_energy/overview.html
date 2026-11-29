@@ -3,7 +3,9 @@
 {% block heading %}Live-Energie: Übersicht{% endblock %}
 {% block content %}
 {% if not available %}
-<div class="card"><p class="notice-warn">Die Live-Ebene läuft derzeit nicht. Details stehen im Add-on-Log.</p></div>
+<div class="card"><p class="notice-warn">{% if other_leg %}Live-Energie gibt es vorerst nur für die zuerst angelegte
+  LEG: Die MQTT- und Emsomat-Verbindung der Installation gehört zu ihr.{% else %}Die Live-Ebene läuft derzeit nicht.
+  Details stehen im Add-on-Log.{% endif %}</p></div>
 {% else %}
 <meta http-equiv="refresh" content="30">
 <div class="card">

@@ -42,6 +42,7 @@ import dataclasses
 import logging
 import os
 import signal
+import sqlite3
 import sys
 import threading
 import time
@@ -111,6 +112,21 @@ _SHUTDOWN = threading.Event()
 _CLEANUP_STARTED = threading.Event()
 _shutdown_deadline = 0.0
 _reported_communication_problem = ""
+
+
+def _first_leg_row_id(db_path: Path) -> int | None:
+    """The first LEG ever created: the installation's MQTT/Sparkplug connection belongs to it (P9, ADR-0022).
+
+    None (the default LEG) when it can't be read, e.g. before the database has its tables.
+    """
+    from shareomat.database.community import original_leg_row_id
+    if not Path(db_path).is_file():
+        return None
+    try:
+        return original_leg_row_id(Path(db_path))
+    except sqlite3.Error:
+        logger.debug("First LEG not readable, the default LEG applies", exc_info=True)
+        return None
 
 
 def _coordinator_store(db_path: Path) -> Path:
@@ -293,6 +309,8 @@ def _run_coordinator_tasks(sparkplug_host: SparkplugHost, config: LegConfig, db_
     if not _COORDINATOR_LOCK.acquire(blocking=False):
         logger.debug("Sparkplug coordinator tasks already running, skipped")
         return
+    from shareomat.leg_context import use_leg
+
     try:
         deadline = time.monotonic() + _COORDINATOR_ONLINE_WAIT_SECONDS
         while not sparkplug_host.emsomat_online and time.monotonic() < deadline:
@@ -301,9 +319,12 @@ def _run_coordinator_tasks(sparkplug_host: SparkplugHost, config: LegConfig, db_
         if not sparkplug_host.emsomat_online:
             logger.info("Emsomat is not online: no forecast, price fetch or LEG data in this cycle")
             return
-        _coordinator_step("demand forecast", lambda: _maybe_recompute_demand_forecast(db_path))
-        _coordinator_step("export price forecast", lambda: _maybe_recompute_export_price_forecast(db_path))
-        _coordinator_step("LEG data to Emsomat", lambda: _publish_coordinator_if_running(sparkplug_host, config, db_path))
+        # The installation's Emsomat connection belongs to the first LEG (P9, ADR-0022).
+        with use_leg(_first_leg_row_id(db_path)):
+            _coordinator_step("demand forecast", lambda: _maybe_recompute_demand_forecast(db_path))
+            _coordinator_step("export price forecast", lambda: _maybe_recompute_export_price_forecast(db_path))
+            _coordinator_step("LEG data to Emsomat",
+                              lambda: _publish_coordinator_if_running(sparkplug_host, config, db_path))
     finally:
         _COORDINATOR_LOCK.release()
 
@@ -351,7 +372,7 @@ def _coordinator_clock(runtime: RuntimeConfig, db_path: Path, sparkplug_host: Sp
         now = time.monotonic()
         if _coordinator_due(now, last, online, was_online):
             try:
-                config = build_leg_config(db_path, runtime)
+                config = _first_leg_config(db_path, runtime)
             except IncompleteConfigError as exc:
                 logger.debug("Coordinator clock: setup incomplete, nothing sent (%s)", exc)
             except Exception:
@@ -360,6 +381,13 @@ def _coordinator_clock(runtime: RuntimeConfig, db_path: Path, sparkplug_host: Sp
                 _start_coordinator_tasks(sparkplug_host, config, db_path)
                 last = now
         was_online = online
+
+
+def _first_leg_config(db_path: Path, runtime: RuntimeConfig) -> LegConfig:
+    """The configuration of the first LEG, which the installation's Emsomat connection belongs to (ADR-0022)."""
+    from shareomat.leg_context import use_leg
+    with use_leg(_first_leg_row_id(db_path)):
+        return build_leg_config(db_path, runtime)
 
 
 def _start_coordinator_clock(runtime: RuntimeConfig, db_path: Path, sparkplug_host: SparkplugHost) -> None:
@@ -396,7 +424,8 @@ def _setup_live(db_path: Path, runtime: RuntimeConfig, mqtt_client: object | Non
         from shareomat.ha.live_sensors import LiveHaPublisher, publish_live_discovery
         from shareomat.live.service import LiveStatusService
 
-        service = LiveStatusService(db_path)
+        # The MQTT/Sparkplug connection of the installation belongs to the first LEG (P9, ADR-0022).
+        service = LiveStatusService(db_path, leg_row_id=_first_leg_row_id(db_path))
         if mqtt_client is not None:
             publish_live_discovery(mqtt_client, runtime.mqtt)
             service.add_listener(LiveHaPublisher(mqtt_client, runtime.mqtt))
@@ -736,9 +765,12 @@ def _publish_ha_discovery(mqtt_client: object, runtime: RuntimeConfig, db_path: 
     """Engine status sensor at startup (B26), and the entities of the former CSV run removed (P2d)."""
     from shareomat.database.participants import list_participants
     from shareomat.ha.mqtt_discovery import publish_engine_discovery, retire_entities
+    from shareomat.leg_context import use_leg
     try:
         publish_engine_discovery(mqtt_client, runtime.mqtt)
-        retire_entities(mqtt_client, runtime.mqtt, [p.participant_id for p in list_participants(db_path)])
+        with use_leg(_first_leg_row_id(db_path)):
+            participant_ids = [p.participant_id for p in list_participants(db_path)]
+        retire_entities(mqtt_client, runtime.mqtt, participant_ids)
     except Exception:
         logger.exception("HA Discovery could not be published; everything else keeps running")
 
