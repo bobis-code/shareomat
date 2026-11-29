@@ -28,6 +28,7 @@ import jinja2
 from shareomat.config import RuntimeConfig
 from shareomat.core.price_validation import PriceValidationError, finite_decimal
 from shareomat.security.context import current_principal
+from shareomat.version import installed_version
 from shareomat.web.navigation import PLACEHOLDER_ROUTES, NavGroup, nav_group_for, nav_groups_for
 from shareomat.web.navigation import url_for as _url_for
 from shareomat.web.state import get_state
@@ -62,6 +63,7 @@ def _mail_sender() -> str:
 
 
 _env.globals["mail_sender"] = _mail_sender
+_env.globals["installed_version"] = installed_version
 
 @dataclass
 class RequestContext:

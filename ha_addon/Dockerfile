@@ -20,6 +20,8 @@ RUN pip3 install --no-cache-dir -r requirements.txt
 # generated add-on copy is current.
 COPY shareomat/ ./shareomat/
 COPY main.py generate_runtime_config.py ./
+# The add-on version, shown in the web UI (shareomat/version.py)
+COPY config.yaml ./addon_config.yaml
 
 # Entrypoint
 COPY run.sh /run.sh

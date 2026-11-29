@@ -233,6 +233,8 @@ or from listed addresses (0.6.46, ADR-0024). In the add-on nothing changes: it i
 Ingress, and HTTPS towards the browser is the job of Home Assistant. HTML pages now carry a strict
 Content-Security-Policy.
 
+The installed version is shown at the bottom left of the menu, below the LEG name (0.6.47).
+
 Each LEG has its own Swisseldex account (ADR-0018). The first LEG keeps the add-on options, its
 receive folder and its raw backup folder. A further LEG is set up under **System → Verbindungen**
 only, receives into `state/swisseldex-<key>`, backs up into `<subfolder>/<key>` on the same

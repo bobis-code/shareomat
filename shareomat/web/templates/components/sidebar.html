@@ -25,7 +25,5 @@
     </ul>
   {% endfor %}
   </div>
-  {% if community_name %}
-    <div class="sidebar-footer">{{ community_name }}</div>
-  {% endif %}
+  <div class="sidebar-footer">{% if community_name %}{{ community_name }}<br>{% endif %}<span class="sidebar-version">Shareomat {{ installed_version() }}</span></div>
 </nav>
