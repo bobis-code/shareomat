@@ -37,6 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+from shareomat.config import DEFAULT_WEB_BIND
 from shareomat.security.context import current_principal, set_principal
 from shareomat.security.permissions import required_permission
 from shareomat.web import login
@@ -69,6 +70,12 @@ from shareomat.web.rendering import FormError, Redirect, RequestContext, check_c
 from shareomat.web.state import get_state
 
 logger = logging.getLogger(__name__)
+
+# HTML pages (concept 14.3): scripts, styles, images, forms and frames only from Shareomat itself.
+# 'unsafe-inline' stays for now: the templates use inline handlers (onchange=...) and style attributes.
+# It still blocks scripts, images and connections from other sites.
+_HTML_CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+             "img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'")
 
 __all__ = ["WebServer", "get_state"]
 
@@ -194,6 +201,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.connection.settimeout(_SOCKET_TIMEOUT_SECONDS)
         self.pending_cookies: list[str] = []
         self._static_response = False
+        self._html_response = False
 
     def end_headers(self) -> None:
         """Security headers on every response; login cookies set during this request."""
@@ -206,7 +214,10 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "same-origin")
         # Home Assistant shows the add-on in an iframe of its own (same) origin.
-        self.send_header("Content-Security-Policy", "frame-ancestors 'self'")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Content-Security-Policy",
+                         _HTML_CSP if getattr(self, "_html_response", False) else "frame-ancestors 'self'")
+        self._html_response = False
         super().end_headers()
 
     def log_message(self, fmt, *args) -> None:
@@ -219,6 +230,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _send_html(self, html: str, *, status: int = 200) -> None:
         body = html.encode("utf-8")
+        self._html_response = True
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -913,9 +925,10 @@ class _TrackingHTTPServer(ThreadingHTTPServer):
 class WebServer(threading.Thread):
     """Daemon thread running the admin web server (standalone or behind HA Ingress)."""
 
-    def __init__(self, port: int = 8099) -> None:
+    def __init__(self, port: int = 8099, bind: str = DEFAULT_WEB_BIND) -> None:
         super().__init__(name="shareomat-web", daemon=True)
         self._port = port
+        self._bind = bind
         self._server: _TrackingHTTPServer | None = None
         self._state_lock = threading.Lock()
         self._stop_requested = False
@@ -947,13 +960,13 @@ class WebServer(threading.Thread):
     def run(self) -> None:
         """Start the HTTP server and serve until stop() shuts it down."""
         try:
-            server = _TrackingHTTPServer(("0.0.0.0", self._port), _Handler)
+            server = _TrackingHTTPServer((self._bind, self._port), _Handler)
             with self._state_lock:
                 if self._stop_requested:
                     server.server_close()
                     return
                 self._server = server
-            logger.info("Web server listening on port %d", self._port)
+            logger.info("Web server listening on %s port %d", self._bind, self._port)
             server.serve_forever()
         except Exception as exc:
             logger.error("Web server error: %s", exc)

@@ -248,6 +248,9 @@ def _start_session(handler, ingress_path: str, user_id: int, remember: bool, nex
 
 def handle_public(handler, method: str, path: str, ingress_path: str, form: dict | None, query: dict) -> None:
     """GET/POST /login and /first-login (reachable without a session)."""
+    if not plain_http_allowed(handler):
+        _refuse_plain_http(handler, ingress_path)
+        return
     db_path = get_state().db_path
     if db_path is None:
         message_page(handler, ingress_path, "Shareomat startet nicht",
@@ -323,6 +326,9 @@ def handle_logout(handler, ingress_path: str, form: dict) -> None:
 
 def gate(handler, method: str, path: str, ingress_path: str, route: str, segments: list[str]) -> bool:
     """Authenticate + authorize one request. True = go on (principal set); False = response already sent."""
+    if not plain_http_allowed(handler):          # the session cookie must not travel unencrypted (14.3)
+        _refuse_plain_http(handler, ingress_path)
+        return False
     db_path = get_state().db_path
     if db_path is None:
         message_page(handler, ingress_path, "Shareomat startet nicht",
@@ -405,3 +411,33 @@ def is_loopback(handler) -> bool:
         return ipaddress.ip_address(client_ip(handler)).is_loopback
     except ValueError:
         return False
+
+
+def plain_http_allowed(handler) -> bool:
+    """A password or a session cookie over unencrypted HTTP only from this computer, via HA Ingress or from
+    an address in web.http_clients (concept 14.3). Everything else needs HTTPS through a trusted proxy.
+
+    Only the real client counts: behind a trusted proxy the forwarded address, so a proxy that serves
+    plain HTTP to the network is caught. A local proxy that is not in trusted_proxies looks like this
+    computer; that is a setup error the documentation warns about."""
+    if is_https(handler) or _peer(handler) == HA_SUPERVISOR_IP:
+        return True
+    try:
+        address = ipaddress.ip_address(client_ip(handler))
+    except ValueError:
+        return False
+    if address.is_loopback:
+        return True
+    runtime = get_state().runtime
+    networks = runtime.web.http_clients if runtime else []
+    return any(address in ipaddress.ip_network(entry, strict=False) for entry in networks)
+
+
+def _refuse_plain_http(handler, ingress_path: str) -> None:
+    logger.warning("Refused a request over plain HTTP from %s (peer %s); HTTPS is needed", client_ip(handler),
+                   _peer(handler))
+    message_page(handler, ingress_path, "Nur über HTTPS",
+                 "Diese Verbindung ist nicht verschlüsselt (kein HTTPS). Ohne HTTPS geht Shareomat nur auf diesem "
+                 "Rechner selbst, über Home Assistant oder von Adressen, die in der Konfiguration unter "
+                 f"web.http_clients stehen. Bitte über HTTPS öffnen (Reverse Proxy oder Tailscale HTTPS). "
+                 f"Ihre Adresse: {client_ip(handler)}.", status=403)

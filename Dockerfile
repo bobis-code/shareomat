@@ -15,4 +15,8 @@ COPY . .
 
 RUN mkdir -p data/inbox data/archive data/reports data/state
 
+# Inside the container the web server listens on all addresses; docker-compose.yml publishes
+# the port only on 127.0.0.1 of the host (concept 14.3).
+ENV SHAREOMAT_WEB_BIND=0.0.0.0
+
 CMD ["python", "main.py"]

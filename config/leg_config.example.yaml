@@ -67,6 +67,14 @@ smtp:
 web:
   enabled: true
   port: 8099
+  # Address the web server listens on. 127.0.0.1 = only this computer (default).
+  # The Docker image sets 0.0.0.0 inside the container (SHAREOMAT_WEB_BIND).
+  bind: "127.0.0.1"
+  # Plain HTTP (no HTTPS) is accepted only from this computer, HA Ingress and these
+  # addresses/networks. From anywhere else use HTTPS through a reverse proxy and
+  # list the proxy in trusted_proxies.
+  http_clients: []
+  trusted_proxies: []
 
 # Sparkplug B: local Emsomat<->Shareomat channel, see
 # docs/Architektur/Emsomat_Shareomat_MQTT_Vertrag.md. Uses the same broker

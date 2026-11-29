@@ -200,9 +200,9 @@ def test_failures_slow_the_account_down_but_never_lock_the_owner_out(server):
     assert Browser(server["port"]).login()[0] == 303                        # ... but the owner still gets in
 
 
-def test_a_client_that_keeps_guessing_is_refused_but_others_are_not(server):
+def test_a_client_that_keeps_guessing_is_refused_but_others_are_not(server, monkeypatch):
     _setup_admin(server)
-    server["runtime"].web.trusted_proxies.append("127.0.0.1")              # like the HA supervisor
+    monkeypatch.setattr(login, "HA_SUPERVISOR_IP", "127.0.0.1")           # the test client plays HA Ingress
     try:
         attacker, owner = {"X-Forwarded-For": "10.0.0.66"}, {"X-Forwarded-For": "10.0.0.5"}
         b = Browser(server["port"])
@@ -219,9 +219,9 @@ def test_a_client_that_keeps_guessing_is_refused_but_others_are_not(server):
         server["runtime"].web.trusted_proxies.clear()
 
 
-def test_wrong_setup_codes_from_one_client_dont_block_the_owner(server):
+def test_wrong_setup_codes_from_one_client_dont_block_the_owner(server, monkeypatch):
     """Round 6 P1-02 reproduced: wrong one-time codes used to block the setup globally for 15 minutes."""
-    server["runtime"].web.trusted_proxies.append("127.0.0.1")
+    monkeypatch.setattr(login, "HA_SUPERVISOR_IP", "127.0.0.1")           # the test client plays HA Ingress
     try:
         code = issue_setup_code(server["db"])
         evil = Browser(server["port"])

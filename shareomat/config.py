@@ -23,6 +23,7 @@ Notes:
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import os
 from dataclasses import dataclass, field
@@ -48,6 +49,8 @@ from shareomat.models.participant import Participant
 from shareomat.models.tariff import Tariff
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_WEB_BIND = "127.0.0.1"     # standalone: only this computer (concept 14.3)
 
 _VALID_METER_ROLES = {
     METER_ROLE_PRODUCER,
@@ -134,6 +137,12 @@ class WebConfig:
 
     enabled: bool = True
     port: int = 8099
+    # The address the web server listens on (concept 14.3). Default: only this computer. The HA add-on and
+    # the Docker image set 0.0.0.0 inside their container (SHAREOMAT_WEB_BIND).
+    bind: str = DEFAULT_WEB_BIND
+    # Addresses or networks that may log in and work over plain HTTP, besides this computer and HA Ingress,
+    # e.g. the Docker bridge on the same computer (SHAREOMAT_WEB_HTTP_CLIENTS, comma-separated).
+    http_clients: list[str] = field(default_factory=list)
     # Proxies whose X-Forwarded-Proto/-Host headers are believed (e.g. a local
     # HTTPS reverse proxy). The Home Assistant supervisor (172.30.32.2) is
     # always trusted for these. Never used to authenticate anybody.
@@ -388,17 +397,36 @@ def _parse_email(raw: dict[str, Any]) -> EmailConfig:
     )
 
 
-def _parse_web(raw: dict[str, Any]) -> WebConfig:
+def _address_list(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [p.strip() for p in value.split(",") if p.strip()]
+    return [str(p).strip() for p in value or [] if str(p).strip()]
+
+
+def _checked_networks(entries: list[str]) -> list[str]:
+    """Each entry must be an IP address or a network (192.0.2.0/24); a typo stops the start, visibly."""
+    for entry in entries:
+        try:
+            ipaddress.ip_network(entry, strict=False)
+        except ValueError:
+            raise ValueError(f"web.http_clients: «{entry}» ist keine IP-Adresse und kein Netz (z. B. 172.17.0.1)")
+    return entries
+
+
+def _parse_web(raw: dict[str, Any], environ: Mapping[str, str]) -> WebConfig:
     w = raw.get("web") or raw.get("ingress") or {}
-    if not w:
-        return WebConfig()
-    proxies = w.get("trusted_proxies", [])
-    if isinstance(proxies, str):
-        proxies = [p.strip() for p in proxies.split(",") if p.strip()]
+    bind = str(environ.get("SHAREOMAT_WEB_BIND") or w.get("bind") or DEFAULT_WEB_BIND).strip()
+    try:
+        ipaddress.ip_address(bind)
+    except ValueError:
+        raise ValueError(f"web.bind: «{bind}» ist keine IP-Adresse (127.0.0.1 oder 0.0.0.0)")
+    http_clients = _address_list(environ.get("SHAREOMAT_WEB_HTTP_CLIENTS") or w.get("http_clients", []))
     return WebConfig(
         enabled=bool(w.get("enabled", True)),
         port=int(w.get("port", 8099)),
-        trusted_proxies=[str(p) for p in proxies],
+        bind=bind,
+        http_clients=_checked_networks(http_clients),
+        trusted_proxies=_address_list(w.get("trusted_proxies", [])),
         reset_login=bool(w.get("reset_login", False)),
     )
 
@@ -593,7 +621,7 @@ def load_runtime_config(config_path: Path, *, secrets_path: Path | None = None,
         paths=_parse_paths(raw),
         mqtt=_parse_mqtt(raw),
         email=_parse_email(raw),
-        web=_parse_web(raw),
+        web=_parse_web(raw, environ),
         sparkplug=_parse_sparkplug(raw),
         wan=_parse_wan(raw),
         swisseldex=_parse_swisseldex(raw),

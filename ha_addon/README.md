@@ -228,6 +228,11 @@ are protected.
 internet; switching off logs those devices out. Old sessions (30 days after they ended) and login
 attempts (after 90 days) are deleted daily; the audit log is never deleted.
 
+Shareomat accepts a login or a session over plain HTTP only from the computer itself, via HA Ingress
+or from listed addresses (0.6.46, ADR-0024). In the add-on nothing changes: it is reached through
+Ingress, and HTTPS towards the browser is the job of Home Assistant. HTML pages now carry a strict
+Content-Security-Policy.
+
 Each LEG has its own Swisseldex account (ADR-0018). The first LEG keeps the add-on options, its
 receive folder and its raw backup folder. A further LEG is set up under **System → Verbindungen**
 only, receives into `state/swisseldex-<key>`, backs up into `<subfolder>/<key>` on the same

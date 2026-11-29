@@ -44,6 +44,8 @@ OPTIONS_PATH = Path("/data/options.json")
 CONFIG_OUTPUT = Path("/config/shareomat/leg_config.yaml")
 SECRETS_OUTPUT = Path("/data/secrets.yaml")
 ENV_OUTPUT = Path("/tmp/shareomat_env")
+ADDON_WEB_BIND = "0.0.0.0"
+ADDON_HTTP_CLIENTS = "172.30.32.0/23"
 EMSOMAT_MANIFEST = Path("/config/custom_components/emsomat/manifest.json")
 
 # Emsomat's own defaults: what mode "auto" connects to.
@@ -253,6 +255,12 @@ def main() -> None:
         "web": {
             "enabled": bool(opts.get("ingress_enabled", True)),
             "port": 8099,
+            # Inside the add-on container: reachable for HA Ingress (the add-on opens no port of its own).
+            "bind": ADDON_WEB_BIND,
+            # Plain HTTP inside HA (concept 14.3): Ingress comes from the supervisor. Assumption: the default
+            # HA network 172.30.32.0/23 (supervisor 172.30.32.2); without it a changed supervisor address
+            # would lock the login out. HTTPS towards the browser is the job of Home Assistant.
+            "http_clients": [ADDON_HTTP_CLIENTS],
             # Forgotten password: a fresh one-time code in the log allows a new one.
             "reset_login": bool(opts.get("reset_login", False)),
         },
@@ -283,6 +291,8 @@ def main() -> None:
         f'export SHAREOMAT_DB_PATH="/data/shareomat.db"',
         f'export SHAREOMAT_TZ="{timezone}"',
         f'export SHAREOMAT_LOG_LEVEL="{log_level}"',
+        # also for the start without a usable configuration (the web UI shows the error then)
+        f'export SHAREOMAT_WEB_BIND="{ADDON_WEB_BIND}"',
     ]
     ENV_OUTPUT.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
     print(f"[INFO] Env file written to {ENV_OUTPUT}")

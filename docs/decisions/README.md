@@ -120,6 +120,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0023](ADR-0023-anmelderegeln-und-aufraeumen.md) —
   «Angemeldet bleiben» höchstens 30 Tage und 7 Tage ohne Nutzung, abschaltbar; tägliches Aufräumen
   der Login-Daten, das Änderungsprotokoll bleibt
+* [ADR-0024](ADR-0024-webzugriff-ohne-ingress.md) —
+  Bind-Adresse einstellbar (Standard nur dieser Rechner), unverschlüsseltes HTTP nur lokal, über
+  Ingress oder von eingetragenen Adressen; strenge Content-Security-Policy für HTML-Seiten
 
 ## Verbindlichkeit
 

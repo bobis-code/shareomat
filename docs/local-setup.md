@@ -66,6 +66,31 @@ Weboberfläche öffnen: **http://localhost:8099**
 
 Zum Stoppen: `Ctrl+C` im Terminal.
 
+## Zugriff von anderen Geräten (HTTPS)
+
+Shareomat ist ohne weitere Einstellung nur auf dem eigenen Rechner erreichbar (ADR-0024):
+
+* Nativ hört der Webserver nur auf `127.0.0.1` (`web.bind`).
+* Docker gibt den Port nur auf `127.0.0.1` des Rechners frei.
+
+Unverschlüsseltes HTTP wird nur von diesem Rechner, über HA Ingress und von den Adressen in
+`web.http_clients` angenommen. Von jedem anderen Gerät zeigt Shareomat die Seite «Nur über
+HTTPS» mit der Adresse des Geräts.
+
+Für den Zugriff von anderen Geräten:
+
+1. Einen HTTPS-Proxy vor Shareomat stellen (z. B. Caddy, nginx, Traefik) oder Tailscale HTTPS
+   verwenden.
+2. Die Adresse, von der der Proxy Shareomat aufruft, unter `web.trusted_proxies` eintragen.
+   Nur dann glaubt Shareomat dessen Angaben `X-Forwarded-Proto` und `X-Forwarded-For`.
+   **Wichtig:** Läuft der Proxy auf demselben Rechner und fehlt der Eintrag, sieht jede Anfrage
+   aus wie vom eigenen Rechner. Die HTTP-Regel greift dann nicht.
+3. Nativ: `web.bind` nur ändern, wenn der Proxy auf einem anderen Rechner läuft.
+
+Docker: Ein Browser auf demselben Rechner erscheint im Container mit dem Gateway des Netzes aus
+`docker-compose.yml` (`172.29.99.1`, eingetragen in `SHAREOMAT_WEB_HTTP_CLIENTS`). Needs
+verification: Zeigt die Seite «Nur über HTTPS» eine andere Adresse, diese Adresse dort eintragen.
+
 ---
 
 ## Erste Einrichtung

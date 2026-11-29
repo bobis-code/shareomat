@@ -5,9 +5,24 @@ services:
       # Only reachable from this computer. For access from other devices put an
       # HTTPS reverse proxy (or Tailscale HTTPS) in front — never expose 8099 directly.
       - "127.0.0.1:8099:8099"
+    environment:
+      # A browser on this computer reaches the container through the gateway of the network
+      # below, over plain HTTP; only that address may log in without HTTPS (concept 14.3).
+      # Needs verification on your Docker version: the address shown on the error page
+      # «Nur über HTTPS» is the one to enter here.
+      SHAREOMAT_WEB_HTTP_CLIENTS: "172.29.99.1"
+    networks:
+      - shareomat
     volumes:
       - ./data:/app/data:Z
       - ./config:/app/config:Z
     restart: "no"
     # Time for the orderly stop of running requests and settlements (see main.py).
     stop_grace_period: 30s
+
+networks:
+  shareomat:
+    ipam:
+      config:
+        # fixed, so the gateway address above is known
+        - subnet: 172.29.99.0/24

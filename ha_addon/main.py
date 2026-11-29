@@ -52,6 +52,7 @@ from typing import Callable
 from zoneinfo import ZoneInfo
 
 from shareomat.config import (
+    DEFAULT_WEB_BIND,
     LegConfig,
     RuntimeConfig,
     SparkplugConfig,
@@ -814,7 +815,7 @@ def _serve_degraded(message: str, *, port: int = 8099, shutdown: _ShutdownSequen
     still starts and surfaces the error as a persistent warning banner.
     """
     logger.error("Startup failed; serving degraded web UI: %s", message)
-    web_server = WebServer(port=port)
+    web_server = WebServer(port=port, bind=os.environ.get("SHAREOMAT_WEB_BIND", "").strip() or DEFAULT_WEB_BIND)
     web_server.start()
     shutdown.add("web server", lambda: web_server.stop(timeout=_drain_seconds_left()))
 
@@ -838,7 +839,7 @@ def _serve_maintenance(runtime: RuntimeConfig, info, shutdown: _ShutdownSequence
         logger.error("The web UI is off; see the report: %s", info.report_location or "-")
         return
     get_web_state().enter_maintenance(info)
-    web_server = WebServer(port=runtime.web.port)
+    web_server = WebServer(port=runtime.web.port, bind=runtime.web.bind)
     web_server.start()
     shutdown.add("web server", lambda: web_server.stop(timeout=_drain_seconds_left()))
     get_web_state().update(status="error")
@@ -960,7 +961,7 @@ def _start_and_serve(shutdown: _ShutdownSequence) -> None:
 
     web_server = None
     if runtime.web.enabled:
-        web_server = WebServer(port=runtime.web.port)
+        web_server = WebServer(port=runtime.web.port, bind=runtime.web.bind)
         web_server.start()
         shutdown.add("web server", lambda: web_server.stop(timeout=_drain_seconds_left()))
         state = get_web_state()
