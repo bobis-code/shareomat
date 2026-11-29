@@ -5,7 +5,7 @@ File: shareomat/import_sdat.py
 Purpose:
     Command line to import SDAT-CH files from a folder (B22), e.g. the
     originals from the raw backup (ADR-0010) after a restore:
-    python -m shareomat.import_sdat <folder> [--db PATH]
+    python -m shareomat.import_sdat <folder> [--db PATH] [--leg leg-0002]
 
 Part of:
     Shareomat — Swiss LEG/ZEV Settlement Engine
@@ -15,6 +15,8 @@ Notes:
     (shareomat.core.collector.sdat_import.import_pending): files of another
     LEG or receiver are recorded as rejected, an imported file is never
     imported twice. The files are only read, never moved or changed.
+    Without --leg the files go to the original LEG (the first one created),
+    like the files of the add-on's Swisseldex account (P8d).
 """
 
 from __future__ import annotations
@@ -25,6 +27,8 @@ import sys
 from pathlib import Path
 
 from shareomat.core.collector.sdat_import import import_pending
+from shareomat.database.community import leg_row_id_by_key, original_leg_row_id
+from shareomat.leg_context import use_leg
 from shareomat.database.sqlite import init_db, resolve_db_path
 
 ORIGIN_FOLDER = "folder"
@@ -61,13 +65,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("folder", type=Path, help="Ordner mit den SDAT-Dateien (*.xml, auch in Unterordnern)")
     parser.add_argument("--db", type=Path, default=None,
                         help="Pfad der Datenbank (Standard: SHAREOMAT_DB_PATH bzw. data/shareomat.db)")
+    parser.add_argument("--leg", default="",
+                        help="Kennung der LEG, z. B. leg-0002 (Standard: die zuerst angelegte LEG)")
     args = parser.parse_args(argv)
     if not args.folder.is_dir():
         print(f"Ordner nicht gefunden: {args.folder}", file=sys.stderr)
         return 1
     db_path = args.db or resolve_db_path()
     init_db(db_path)
-    imported, present, rejected = import_folder(db_path, args.folder)
+    leg_row_id = leg_row_id_by_key(db_path, args.leg) if args.leg else original_leg_row_id(db_path)
+    if args.leg and leg_row_id is None:
+        print(f"LEG nicht gefunden oder archiviert: {args.leg}", file=sys.stderr)
+        return 1
+    with use_leg(leg_row_id):
+        imported, present, rejected = import_folder(db_path, args.folder)
     print(f"Eingelesen: {imported}, schon vorhanden: {present}, abgewiesen: {rejected} "
           "(Grund je Datei unter «Externe Daten»).")
     return 0

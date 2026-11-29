@@ -171,20 +171,6 @@ def connect_metering(db_path: Path) -> Iterator[sqlite3.Connection]:
         yield conn
 
 
-def metering_revision(db_path: Path, community_ref: str) -> int:
-    """How many SDAT documents/series of this CommunityID were stored so far (0 if none)."""
-    with connect_metering(db_path) as conn:
-        row = conn.execute("SELECT revision FROM metering_revisions WHERE community_ref = ?",
-                           (community_ref,)).fetchone()
-    return row["revision"] if row else 0
-
-
-def total_metering_revision(db_path: Path) -> int:
-    """Sum of the revisions of every CommunityID (one LEG per installation until P8)."""
-    with connect_metering(db_path) as conn:
-        return conn.execute("SELECT COALESCE(SUM(revision), 0) FROM metering_revisions").fetchone()[0]
-
-
 def missing_released_sources(db_path: Path) -> list[str]:
     """SHA-256 of source files of released runs that are not in metering.db (the cross-file reference check)."""
     with connect(db_path) as conn:

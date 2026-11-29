@@ -1188,19 +1188,18 @@ def _metering_writer(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
-def _basis_revisions(conn: sqlite3.Connection, db_path: Path, metering: sqlite3.Connection | None = None) -> tuple[int, int]:
-    """(data revision of the LEG, metering revision), see release_billing_run.
+def _basis_revisions(conn: sqlite3.Connection, db_path: Path,
+                     metering: sqlite3.Connection | None = None) -> tuple[int, tuple[str, int]]:
+    """(data revision of the LEG, (its CommunityID, metering revision of that CommunityID)), see release_billing_run.
 
-    The metering revision is still the sum over every CommunityID: the documents of a LEG are assigned
-    by the established CommunityID (sdat_store), and an installation has one LEG until P8, which narrows
-    it to the CommunityID of the chosen LEG.
+    Per LEG since P8d: only deliveries of this LEG's CommunityID count (sdat_store.leg_metering_revision);
+    without one yet, every delivery does.
     """
+    from shareomat.database.sdat_store import leg_metering_revision
+
     row = conn.execute("SELECT data_revision FROM communities WHERE id = ?", (_leg(conn),)).fetchone()
     data_revision = row["data_revision"] if row else 0
-    if metering is None:
-        from shareomat.database.metering import total_metering_revision
-        return data_revision, total_metering_revision(db_path)
-    return data_revision, metering.execute("SELECT COALESCE(SUM(revision), 0) FROM metering_revisions").fetchone()[0]
+    return data_revision, leg_metering_revision(db_path, metering)
 
 
 def release_billing_run(

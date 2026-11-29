@@ -150,6 +150,11 @@
 
 <div class="card" id="swisseldex">
   <h2>Swisseldex Datahub (SDAT-Empfang)</h2>
+  {% if sx_legs %}
+  <p class="ts">Ein Swisseldex-Konto je LEG:
+    {% for leg in sx_legs %}{% if not loop.first %} · {% endif %}{% if leg.key == sx_leg_key or (not sx_leg_key and loop.first) %}<strong>{{ leg.name }} ({{ leg.key }})</strong>{% else %}<a href="{{ url_for('external_data') }}?sx_leg={{ leg.key }}#swisseldex">{{ leg.name }} ({{ leg.key }})</a>{% endif %}{% endfor %}
+    · einzurichten unter <a href="{{ url_for('connections') }}">Verbindungen</a>.</p>
+  {% endif %}
   {% if not swisseldex %}
   <p class="ts">Nicht aktiviert. Zum Einschalten in den Add-on-Optionen im Abschnitt «Swisseldex» Benutzername und
     Passwort des FTPES-Zugangs eintragen, «Aktiviert» einschalten und das Add-on neu starten.</p>
@@ -186,6 +191,7 @@
           <form method="post" action="{{ url_for('external_data', suffix='/swisseldex_schedule') }}"
                 class="actions-row" style="flex-wrap:wrap;align-items:center;margin-top:8px">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% if sx_leg_key %}<input type="hidden" name="sx_leg" value="{{ sx_leg_key }}">{% endif %}
             <span class="checkbox-row">
               <input type="checkbox" id="sx_auto_sync" name="auto_sync" value="1" {{ 'checked' if sx.auto_sync }}
                      {{ 'disabled' if sx.state_error or not sx.configured }}>
@@ -225,15 +231,18 @@
   <div class="actions-row">
     <form method="post" action="{{ url_for('external_data', suffix='/swisseldex_test') }}" style="display:inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% if sx_leg_key %}<input type="hidden" name="sx_leg" value="{{ sx_leg_key }}">{% endif %}
       <button type="submit" class="btn-secondary" {{ 'disabled' if sx.state_error or not sx.configured }}>Verbindung testen</button>
     </form>
     <form method="post" action="{{ url_for('external_data', suffix='/swisseldex_sync') }}" style="display:inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% if sx_leg_key %}<input type="hidden" name="sx_leg" value="{{ sx_leg_key }}">{% endif %}
       <button type="submit" {{ 'disabled' if sx.state_error or not sx.configured }}>Jetzt synchronisieren</button>
     </form>
     {% if sx.pending_import %}
     <form method="post" action="{{ url_for('external_data', suffix='/swisseldex_import') }}" style="display:inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% if sx_leg_key %}<input type="hidden" name="sx_leg" value="{{ sx_leg_key }}">{% endif %}
       <button type="submit" class="btn-secondary">Empfangene Dateien erneut prüfen und importieren</button>
     </form>
     {% endif %}
@@ -245,8 +254,8 @@
 
   <h3 style="margin-top:18px">Protokoll
     <span class="ts" style="font-weight:normal">
-      {% if sx_errors_only %}· nur Fehler · <a href="{{ url_for('external_data') }}#swisseldex">alle anzeigen</a>
-      {% else %}· <a href="{{ url_for('external_data') }}?swisseldex=fehler#swisseldex">nur Fehler</a>{% endif %}
+      {% if sx_errors_only %}· nur Fehler · <a href="{{ url_for('external_data') }}{{ '?sx_leg=' + sx_leg_key if sx_leg_key }}#swisseldex">alle anzeigen</a>
+      {% else %}· <a href="{{ url_for('external_data') }}?swisseldex=fehler{{ '&sx_leg=' + sx_leg_key if sx_leg_key }}#swisseldex">nur Fehler</a>{% endif %}
     </span></h3>
   {% set runs = sx.runs | selectattr('result', 'equalto', 'error') | list if sx_errors_only else sx.runs %}
   {% if runs %}

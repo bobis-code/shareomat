@@ -43,7 +43,7 @@ class WebState:
         self._runtime: RuntimeConfig | None = None
         self._emsomat_online_getter: Callable[[], bool] | None = None
         self._live_service = None
-        self._swisseldex = None
+        self._swisseldex: dict = {}  # LEG row id -> receiver; None = the original LEG (P8d)
         self._maintenance = None     # shareomat.web.maintenance.MaintenanceInfo while in maintenance mode
 
         self._flash_msg: str = ""
@@ -127,16 +127,41 @@ class WebState:
         with self._lock:
             self._live_service = service
 
-    def register_swisseldex(self, receiver) -> None:
-        """Register the Swisseldex mailbox receiver (None while Swisseldex is off)."""
+    def register_swisseldex(self, receiver, leg_row_id: int | None = None) -> None:
+        """Register the Swisseldex receiver of a LEG (None: of the original LEG). receiver=None removes it;
+        register_swisseldex(None) without a LEG removes every receiver."""
         with self._lock:
-            self._swisseldex = receiver
+            if receiver is not None:
+                self._swisseldex[leg_row_id] = receiver
+            elif leg_row_id is None:
+                self._swisseldex = {}
+            else:
+                self._swisseldex.pop(leg_row_id, None)
 
     @property
     def swisseldex(self):
-        """The SwisseldexReceiver, or None if Swisseldex is not enabled."""
+        """The SwisseldexReceiver of the current LEG, or None if it has none."""
         with self._lock:
-            return self._swisseldex
+            receivers = dict(self._swisseldex)
+            db_path = self._db_path
+        if not receivers:
+            return None
+        row_id = original = None
+        if db_path is not None:
+            from shareomat.database.community import current_community_row_id, original_leg_row_id
+            from shareomat.database.sqlite import connect
+
+            with connect(db_path) as conn:
+                row_id = current_community_row_id(conn)
+            original = original_leg_row_id(db_path)
+        if row_id is None or row_id == original:
+            return receivers.get(None, receivers.get(row_id))
+        return receivers.get(row_id)
+
+    def swisseldex_receivers(self) -> dict:
+        """Every running receiver: LEG row id (None: the original LEG) -> receiver."""
+        with self._lock:
+            return dict(self._swisseldex)
 
     @property
     def live_service(self):

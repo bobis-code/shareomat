@@ -534,10 +534,14 @@ class RawBackupGuard:
     """
 
     def __init__(self, settings: Callable[[], tuple[str, str, str]], *,
-                 share_root: Path = SHARE_ROOT, mounts_file: Path = MOUNTS_FILE) -> None:
+                 share_root: Path = SHARE_ROOT, mounts_file: Path = MOUNTS_FILE, leg_folder: str = "") -> None:
         self._settings = settings
         self._share_root = share_root
         self._mounts_file = mounts_file
+        # A further LEG (P8d): its originals go into <subfolder>/<LEG key>; the original LEG keeps <subfolder>.
+        if leg_folder and not _SAFE_SEGMENT.match(leg_folder):
+            raise RawBackupError(f"Ungültiger LEG-Ordner {leg_folder!r}.")
+        self._leg_folder = leg_folder
 
     def mode(self) -> str:
         mode = self._settings()[0]
@@ -549,10 +553,15 @@ class RawBackupGuard:
     def describe(self) -> dict:
         """Mode and target as plain data for the status card (no I/O on the storage)."""
         mode, mount, subdir = self._settings()
+        if subdir and self._leg_folder:
+            subdir = f"{subdir}/{self._leg_folder}"
         return {"mode": self.mode(), "mount": mount, "subdir": subdir,
                 "target": str(self._share_root / mount / subdir) if mount and subdir else ""}
 
     def backup(self, source: Path, name: str, sha256: str, size: int, received_at: datetime) -> BackupResult:
         _, mount, subdir = self._settings()
         target = resolve_target(mount, subdir, share_root=self._share_root, mounts_file=self._mounts_file)
+        if self._leg_folder:
+            target = BackupTarget(target.mount, f"{target.subdir}/{self._leg_folder}", target.base / self._leg_folder,
+                                  target.still_mounted)
         return backup_file(source, name, sha256, size, target, received_at=received_at)

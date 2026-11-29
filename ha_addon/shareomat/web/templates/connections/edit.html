@@ -23,22 +23,23 @@
   {% else %}
   <form class="form-card" method="post" action="{{ url_for('connections', suffix='/' + s.name) }}" autocomplete="off">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if s.leg_key %}<input type="hidden" name="leg" value="{{ s.leg_key }}">{% endif %}
     <div class="field checkbox-row">
-      <input type="checkbox" id="{{ s.name }}_enabled" name="enabled" {{ 'checked' if s["values"].enabled }}>
-      <label for="{{ s.name }}_enabled" style="margin:0">Eingeschaltet</label>
+      <input type="checkbox" id="{{ s.dom }}_enabled" name="enabled" {{ 'checked' if s["values"].enabled }}>
+      <label for="{{ s.dom }}_enabled" style="margin:0">Eingeschaltet</label>
     </div>
     {% set host_field = 'broker' if s.name == 'mqtt' else 'host' %}
     <div class="field">
-      <label for="{{ s.name }}_host">Server</label>
-      <input type="text" id="{{ s.name }}_host" name="{{ host_field }}" value="{{ s['values'][host_field] }}">
+      <label for="{{ s.dom }}_host">Server</label>
+      <input type="text" id="{{ s.dom }}_host" name="{{ host_field }}" value="{{ s['values'][host_field] }}">
     </div>
     <div class="field">
-      <label for="{{ s.name }}_port">Port</label>
-      <input type="text" id="{{ s.name }}_port" name="port" inputmode="numeric" value="{{ s['values'].port }}">
+      <label for="{{ s.dom }}_port">Port</label>
+      <input type="text" id="{{ s.dom }}_port" name="port" inputmode="numeric" value="{{ s['values'].port }}">
     </div>
     <div class="field">
-      <label for="{{ s.name }}_username">Benutzername</label>
-      <input type="text" id="{{ s.name }}_username" name="username" value="{{ s['values'].username }}">
+      <label for="{{ s.dom }}_username">Benutzername</label>
+      <input type="text" id="{{ s.dom }}_username" name="username" value="{{ s['values'].username }}">
     </div>
     {% if s.name == 'smtp' %}
     <div class="field">
@@ -74,14 +75,15 @@
   {% if s.secret_changeable %}
   <form class="form-card" method="post" action="{{ url_for('connections', suffix='/' + s.name + '/secret') }}" autocomplete="off">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if s.leg_key %}<input type="hidden" name="leg" value="{{ s.leg_key }}">{% endif %}
     <div class="field">
-      <label for="{{ s.name }}_secret">{{ 'Neues Passwort' if s.secret_set else 'Passwort' }}</label>
-      <input type="password" id="{{ s.name }}_secret" name="secret" autocomplete="new-password">
+      <label for="{{ s.dom }}_secret">{{ 'Neues Passwort' if s.secret_set else 'Passwort' }}</label>
+      <input type="password" id="{{ s.dom }}_secret" name="secret" autocomplete="new-password">
     </div>
     {% if needs_password_confirm %}
     <div class="field">
-      <label for="{{ s.name }}_confirm">Ihr Shareomat-Passwort (zur Bestätigung)</label>
-      <input type="password" id="{{ s.name }}_confirm" name="confirm_password" autocomplete="current-password" required>
+      <label for="{{ s.dom }}_confirm">Ihr Shareomat-Passwort (zur Bestätigung)</label>
+      <input type="password" id="{{ s.dom }}_confirm" name="confirm_password" autocomplete="current-password" required>
     </div>
     {% endif %}
     <div class="actions-row">

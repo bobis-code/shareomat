@@ -174,15 +174,82 @@ def document_outcome(db_path: Path, sha256: str) -> str | None:
     return row["outcome"] if row else None
 
 
-def established_community_id(db_path: Path) -> str:
-    """The CommunityID this LEG has in the grid operator's data (from imported E66), or ""."""
-    with connect_metering(db_path) as conn:
+def _leg_facts(db_path: Path) -> tuple[int, str, list[str]]:
+    """(number of LEGs of the installation, CommunityID entered for the current LEG, its metering points)."""
+    from shareomat.database.community import current_community_row_id
+    from shareomat.database.sqlite import connect
+
+    with connect(db_path) as conn:
+        leg_count = conn.execute("SELECT COUNT(*) FROM communities").fetchone()[0]
+        row_id = current_community_row_id(conn)
+        row = conn.execute("SELECT community_ref FROM communities WHERE id = ?", (row_id,)).fetchone()
+        meter_ids = [r["mpid"] for r in conn.execute("SELECT mpid FROM meters WHERE community_id = ?", (row_id,))]
+    return leg_count, (row["community_ref"] or "").strip() if row else "", meter_ids
+
+
+def established_in(conn, *, leg_count: int, community_ref: str, meter_ids: list[str]) -> str:
+    """The CommunityID of a LEG in the grid operator's data, read on the metering connection `conn`
+    (columns by position: the reserved connection of a release has no row factory).
+
+    One LEG in the installation: as since 0.6.11, the one CommunityID of every
+    imported delivery ("" if there are several or none).
+    Several LEGs (P8d, ADR-0017): the CommunityID under which this LEG's own
+    metering points appear in imported E66 deliveries. Should they appear
+    under several, the CommunityID entered for the LEG decides; without it,
+    or if it is not one of them, the LEG has none ("").
+    """
+    if leg_count <= 1:
         rows = conn.execute(
             "SELECT DISTINCT community_id FROM sdat_documents WHERE outcome = ? AND community_id != ''",
             (OUTCOME_IMPORTED,),
         ).fetchall()
-    ids = sorted(r["community_id"] for r in rows)
-    return ids[0] if len(ids) == 1 else ""
+        ids = sorted(r[0] for r in rows)
+        return ids[0] if len(ids) == 1 else ""
+    points = sorted({variant for meter in meter_ids for variant in (meter.strip(), meter.strip().upper())} - {""})
+    if not points:
+        return ""
+    known = [r[0] for r in conn.execute(
+        "SELECT DISTINCT community_id FROM sdat_documents WHERE outcome = ? AND document_type = 'E66' "
+        "AND community_id != '' ORDER BY community_id", (OUTCOME_IMPORTED,))]
+    placeholders = ", ".join("?" * len(points))
+    own = [community for community in known if conn.execute(
+        f"SELECT 1 FROM sdat_series WHERE community_id = ? AND metering_point_id IN ({placeholders}) LIMIT 1",
+        (community, *points)).fetchone()]
+    if len(own) == 1:
+        return own[0]
+    return community_ref if community_ref and community_ref in own else ""
+
+
+def established_community_id(db_path: Path) -> str:
+    """The CommunityID the current LEG has in the grid operator's data (from imported E66), or "".
+
+    See established_in() for the rule (one LEG: unchanged; several: by the LEG's own metering points).
+    """
+    leg_count, community_ref, meter_ids = _leg_facts(db_path)
+    with connect_metering(db_path) as conn:
+        return established_in(conn, leg_count=leg_count, community_ref=community_ref, meter_ids=meter_ids)
+
+
+def leg_metering_revision(db_path: Path, conn=None) -> tuple[str, int]:
+    """(CommunityID of the current LEG, how many of its SDAT documents/series were stored), for the release guard.
+
+    Without an established CommunityID the revision of every CommunityID counts (sum), so that the first
+    delivery of the LEG is noticed too. `conn` is an open metering connection (e.g. the reserved one).
+    """
+    leg_count, community_ref, meter_ids = _leg_facts(db_path)
+
+    def read(metering) -> tuple[str, int]:
+        community = established_in(metering, leg_count=leg_count, community_ref=community_ref, meter_ids=meter_ids)
+        if community:
+            row = metering.execute("SELECT revision FROM metering_revisions WHERE community_ref = ?",
+                                   (community,)).fetchone()
+            return community, row[0] if row else 0
+        return "", metering.execute("SELECT COALESCE(SUM(revision), 0) FROM metering_revisions").fetchone()[0]
+
+    if conn is not None:
+        return read(conn)
+    with connect_metering(db_path) as metering:
+        return read(metering)
 
 
 def record_rejection(db_path: Path, *, sha256: str, file_name: str, origin: str, header, reason_code: str,

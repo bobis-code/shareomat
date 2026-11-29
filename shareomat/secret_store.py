@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import stat
 import tempfile
 import threading
@@ -44,6 +45,17 @@ SMTP_PASSWORD = "smtp.password"
 SWISSELDEX_PASSWORD = "swisseldex.password"
 MQTT_PASSWORD = "mqtt.password"
 KNOWN_SECRETS = (ENTSOE_API_TOKEN, SMTP_PASSWORD, SWISSELDEX_PASSWORD, MQTT_PASSWORD)
+# The Swisseldex account of every further LEG (P8d): swisseldex.password.leg-0002, ...
+_LEG_SWISSELDEX_PASSWORD = re.compile(r"swisseldex\.password\.leg-[0-9]{4,}")
+
+
+def swisseldex_password_key(leg_key: str, *, original: bool) -> str:
+    """The secret of a LEG's Swisseldex account: the original LEG keeps swisseldex.password."""
+    return SWISSELDEX_PASSWORD if original else f"{SWISSELDEX_PASSWORD}.{leg_key}"
+
+
+def is_known_secret(key: str) -> bool:
+    return key in KNOWN_SECRETS or _LEG_SWISSELDEX_PASSWORD.fullmatch(key or "") is not None
 
 SOURCE_STORE = "store"        # set in the web UI; the other sources: shareomat.config.SECRET_SOURCE_*
 
@@ -126,7 +138,7 @@ class SecretStore:
         return bool(self.get(key))
 
     def set(self, key: str, value: str) -> None:
-        if key not in KNOWN_SECRETS:
+        if not is_known_secret(key):
             raise SecretStoreError(f"Unbekannter Schlüssel: {key}")
         value = value.strip()
         if not value:
@@ -144,7 +156,7 @@ class SecretStore:
 
     def set_many(self, values: dict[str, str]) -> list[str]:
         """Store several known secrets at once (restoring «Zugangsdaten sichern»); returns the keys set."""
-        unknown = sorted(k for k in values if k not in KNOWN_SECRETS)
+        unknown = sorted(k for k in values if not is_known_secret(k))
         if unknown:
             raise SecretStoreError(f"Unbekannte Schlüssel: {', '.join(unknown)}")
         with _lock:

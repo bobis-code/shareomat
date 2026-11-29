@@ -68,7 +68,7 @@ from shareomat.database.day_ahead_prices import latest_fetched_at, list_day_ahea
 from shareomat.database.meter_readings import list_meter_readings
 from shareomat.database.migration19.report import read_report
 from shareomat.database.migration19.runner import MigrationFailed
-from shareomat.database.sqlite import SchemaTooNewError, SchemaTooOldError, init_db, resolve_db_path
+from shareomat.database.sqlite import SchemaTooNewError, SchemaTooOldError, connect, init_db, resolve_db_path
 from shareomat.database.yaml_import import import_legacy_yaml_if_empty
 from shareomat.ha.mqtt_runtime import setup_mqtt, shutdown_mqtt
 from shareomat.secret_store import ENTSOE_API_TOKEN, entsoe_api_token, move_database_secrets, register_fixed_secrets
@@ -458,26 +458,36 @@ def _notice_released_corrections(db_path: Path, runtime: RuntimeConfig, outcomes
         logger.warning("Released billing run %s differs from newly imported SDAT data", run.id)
 
 
-def _swisseldex_importer(db_path: Path, runtime: RuntimeConfig) -> Callable[[list, bool], list | None]:
+def _swisseldex_importer(db_path: Path, runtime: RuntimeConfig,
+                         leg_row_id: int | None = None) -> Callable[[list, bool], list | None]:
     """SX-2 import of received files, then the correction notice for released periods.
 
     Automatic after every sync: the official data is the only meter data
     source (ADR-0012). An import during a release makes that release refuse
     (PRAGMA data_version) - nothing is released on data that just changed.
+    Each receiver imports into its own LEG (P8d); without `leg_row_id`, the
+    original LEG.
     """
     def run_import(files: list, automatic: bool) -> list | None:
         from shareomat.core.collector.sdat_import import import_pending
-        outcomes = import_pending(db_path, files, origin="swisseldex")
-        try:
-            _notice_released_corrections(db_path, runtime, outcomes)
-        except Exception:
-            logger.exception("Check of released billing runs against new SDAT data failed")
+        from shareomat.database.community import original_leg_row_id
+        from shareomat.leg_context import use_leg
+
+        with use_leg(leg_row_id if leg_row_id is not None else original_leg_row_id(db_path)):
+            outcomes = import_pending(db_path, files, origin="swisseldex")
+            try:
+                _notice_released_corrections(db_path, runtime, outcomes)
+            except Exception:
+                logger.exception("Check of released billing runs against new SDAT data failed")
         return outcomes
     return run_import
 
 
-def _raw_backup_guard(db_path: Path) -> object:
-    """Write-once backup of the Swisseldex originals (ADR-0010); settings read anew for every file."""
+def _raw_backup_guard(db_path: Path, leg_folder: str = "") -> object:
+    """Write-once backup of the Swisseldex originals (ADR-0010); settings read anew for every file.
+
+    One network storage per installation; a further LEG writes into <subfolder>/<its key> (P8d).
+    """
     from shareomat.core.collector.raw_backup import RawBackupGuard
     from shareomat.database.settings import get_operation_settings
 
@@ -485,17 +495,19 @@ def _raw_backup_guard(db_path: Path) -> object:
         settings = get_operation_settings(db_path)
         return settings.raw_backup_mode, settings.raw_backup_mount, settings.raw_backup_subdir
 
-    return RawBackupGuard(current)
+    return RawBackupGuard(current, leg_folder=leg_folder)
 
 
-def _swisseldex_config(runtime: RuntimeConfig, db_path: Path) -> SwisseldexConfig:
-    """The add-on's Swisseldex config with the automatic-sync schedule saved on "Externe Daten".
+def _swisseldex_config(runtime: RuntimeConfig, db_path: Path,
+                       account: SwisseldexConfig | None = None) -> SwisseldexConfig:
+    """The add-on's Swisseldex config (or `account`, of a further LEG) with the automatic-sync schedule saved
+    on "Externe Daten" for the current LEG.
 
     Until it is saved there, the add-on options stay in effect unchanged.
     """
     from shareomat.database.settings import get_swisseldex_schedule
 
-    addon = runtime.swisseldex
+    addon = account or runtime.swisseldex
     schedule = get_swisseldex_schedule(db_path, addon.auto_sync, addon.sync_interval_hours)
     return dataclasses.replace(addon, auto_sync=schedule.auto_sync, sync_interval_hours=schedule.interval_hours)
 
@@ -509,13 +521,24 @@ def _setup_swisseldex(runtime: RuntimeConfig, db_path: Path) -> object | None:
     """
     if not runtime.swisseldex.enabled:
         return None
+    from shareomat.database.community import original_leg_row_id
+    from shareomat.leg_context import use_leg
+    original = original_leg_row_id(db_path)
+    with connect(db_path) as conn:
+        archived = original is not None and conn.execute(
+            "SELECT archived_at IS NOT NULL FROM communities WHERE id = ?", (original,)).fetchone()[0]
+    if archived:
+        logger.warning("Swisseldex of the add-on options belongs to the first LEG, which is archived - not started")
+        return None
     try:
         from shareomat.core.collector.swisseldex_receiver import SwisseldexReceiver
         web_state = get_web_state()
+        with use_leg(original):
+            config = _swisseldex_config(runtime, db_path)
         receiver = SwisseldexReceiver(
-            _swisseldex_config(runtime, db_path), runtime.paths.state / "swisseldex",
+            config, runtime.paths.state / "swisseldex",
             warn=web_state.add_warning, unwarn=web_state.discard_warning,
-            importer=_swisseldex_importer(db_path, runtime),
+            importer=_swisseldex_importer(db_path, runtime, original),
             raw_backup=_raw_backup_guard(db_path),
         )
         receiver.start()
@@ -523,6 +546,45 @@ def _setup_swisseldex(runtime: RuntimeConfig, db_path: Path) -> object | None:
         logger.exception("Swisseldex receiver could not be started; everything else keeps running")
         return None
     return receiver
+
+
+def _setup_further_swisseldex(runtime: RuntimeConfig, db_path: Path) -> dict[int, object]:
+    """One Swisseldex receiver per further active LEG with an account switched on in the web UI (E4, P8d).
+
+    Each has its own receive folder (state/swisseldex-<key>), its own raw backup subfolder and imports into
+    its own LEG. A failure of one is logged and never stops the others.
+    """
+    from shareomat.core.collector.swisseldex_receiver import SwisseldexReceiver
+    from shareomat.database.community import list_legs, original_leg_row_id
+    from shareomat.database.connection_settings import swisseldex_of_current_leg
+    from shareomat.leg_context import use_leg
+
+    web_state = get_web_state()
+    original = original_leg_row_id(db_path)
+    receivers: dict[int, object] = {}
+    for leg in list_legs(db_path):
+        if leg["id"] == original:
+            continue
+        key = leg["key"]
+        try:
+            with use_leg(leg["id"]):
+                account = swisseldex_of_current_leg(db_path, runtime)
+                if not account.enabled:
+                    continue
+                config = _swisseldex_config(runtime, db_path, account)
+            receiver = SwisseldexReceiver(
+                config, runtime.paths.state / f"swisseldex-{key}",
+                warn=lambda message, key=key: web_state.add_warning(f"LEG {key}: {message}"),
+                unwarn=lambda message, key=key: web_state.discard_warning(f"LEG {key}: {message}"),
+                importer=_swisseldex_importer(db_path, runtime, leg["id"]),
+                raw_backup=_raw_backup_guard(db_path, key),
+            )
+            receiver.start()
+        except Exception:
+            logger.exception("Swisseldex receiver of %s could not be started; everything else keeps running", key)
+            continue
+        receivers[leg["id"]] = receiver
+    return receivers
 
 
 def _setup_sparkplug(
@@ -861,6 +923,10 @@ def _start_and_serve(shutdown: _ShutdownSequence) -> None:
     if swisseldex is not None:
         get_web_state().register_swisseldex(swisseldex)
         shutdown.add("Swisseldex receiver", lambda: swisseldex.stop(timeout=min(5.0, _drain_seconds_left())))
+    for leg_row_id, receiver in _setup_further_swisseldex(runtime, db_path).items():
+        get_web_state().register_swisseldex(receiver, leg_row_id)
+        shutdown.add(f"Swisseldex receiver of LEG {leg_row_id}",
+                     lambda receiver=receiver: receiver.stop(timeout=min(5.0, _drain_seconds_left())))
     if _SHUTDOWN.is_set():
         return
 
@@ -872,7 +938,8 @@ def _start_and_serve(shutdown: _ShutdownSequence) -> None:
         mark_running(mqtt_client, runtime.mqtt)
         _publish_ha_discovery(mqtt_client, runtime, db_path)
 
-    parts = (("web UI", web_server), ("Swisseldex receiver", swisseldex), ("Sparkplug", sparkplug_host),
+    parts = (("web UI", web_server), ("Swisseldex receiver", get_web_state().swisseldex_receivers() or None),
+             ("Sparkplug", sparkplug_host),
              ("live layer", live_service), ("MQTT", mqtt_client))
     running = [name for name, part in parts if part is not None]
     if not running:

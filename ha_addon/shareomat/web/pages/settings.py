@@ -166,7 +166,14 @@ def handle_get(ctx: RequestContext) -> str:
 def _originals(ctx: RequestContext) -> list:
     """Received Swisseldex originals without a verified copy on the network storage (concept 15.1)."""
     from shareomat.core.collector.swisseldex_receiver import originals_without_verified_copy
-    return originals_without_verified_copy(ctx.runtime.paths.state / "swisseldex")
+    state = ctx.runtime.paths.state
+    originals: list = list(originals_without_verified_copy(state / "swisseldex"))
+    # Further LEGs (P8d): state/swisseldex-<key>, kept in the backup under originals/<key>/.
+    for folder in sorted(state.glob("swisseldex-leg-*")):
+        if folder.is_dir() and not folder.is_symlink():
+            key = folder.name[len("swisseldex-"):]
+            originals.extend((path, key) for path in originals_without_verified_copy(folder))
+    return originals
 
 
 def _create_backup(ctx: RequestContext) -> None:

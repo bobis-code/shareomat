@@ -93,6 +93,30 @@ def _local_time(value: str | None) -> str:
     return moment.astimezone(_LOCAL_TZ).strftime("%d.%m.%Y %H:%M")
 
 
+def _sx_legs(db_path) -> list[dict]:
+    """The LEGs to choose the Swisseldex block from (only with more than one LEG)."""
+    from shareomat.database.community import list_legs
+    legs = list_legs(db_path) if db_path is not None else []
+    return legs if len(legs) > 1 else []
+
+
+def _sx_scope(ctx: RequestContext, key: str):
+    """use_leg() for the LEG whose Swisseldex block is shown/used (sx_leg), else the original LEG."""
+    from contextlib import nullcontext
+
+    from shareomat.database.community import leg_row_id_by_key, original_leg_row_id
+    from shareomat.leg_context import use_leg
+
+    key = (key or "").strip()
+    if not key:
+        original = original_leg_row_id(ctx.db_path) if ctx.db_path is not None else None
+        return use_leg(original) if original is not None else nullcontext()
+    row_id = leg_row_id_by_key(ctx.db_path, key)
+    if row_id is None:
+        raise FormError("Diese LEG gibt es nicht.")
+    return use_leg(row_id)
+
+
 def _swisseldex_action(kind: str, label: str) -> None:
     """Queue a Swisseldex test/sync and flash its result, or that it runs in the background."""
     receiver = get_state().swisseldex
@@ -231,13 +255,19 @@ def handle_get(ctx: RequestContext) -> str:
         ctx.db_path,
         municipality_bfs_number=settings.municipality_bfs_number or None,
     )
+    sx_leg_key = (ctx.query.get("sx_leg") or "").strip()
+    try:
+        with _sx_scope(ctx, sx_leg_key):
+            sx_view = _swisseldex_view(get_state().swisseldex)
+    except FormError:
+        sx_leg_key, sx_view = "", _swisseldex_view(get_state().swisseldex)
     return render_page(
         "external_data/edit.html", ctx, "external_data",
         settings=settings, imports=imports, now_year=date.today().year, entsoe_token=_token_view(ctx.db_path),
         pv_reference_prices=pv_reference_prices,
         exchange_rates=exchange_rates,
         elcom_tariffs=elcom_tariffs,
-        swisseldex=_swisseldex_view(get_state().swisseldex),
+        swisseldex=sx_view, sx_legs=_sx_legs(ctx.db_path), sx_leg_key=sx_leg_key,
         sx_time=_local_time,
         sx_errors_only=ctx.query.get("swisseldex") == "fehler",
     )
@@ -253,6 +283,13 @@ def handle_post(ctx: RequestContext) -> str | None:
 
 def _handle_post(ctx: RequestContext) -> str | None:
     action = ctx.segments[0] if ctx.segments else ""
+    if action.startswith("swisseldex_"):
+        with _sx_scope(ctx, ctx.form.get("sx_leg") or ""):
+            return _handle_swisseldex_post(ctx, action)
+    return _handle_other_post(ctx, action)
+
+
+def _handle_swisseldex_post(ctx: RequestContext, action: str) -> str | None:
 
     if action == "swisseldex_test":
         _swisseldex_action("test", "Verbindungstest")
@@ -281,7 +318,10 @@ def _handle_post(ctx: RequestContext) -> str | None:
                 ok=refused == 0,
             )
         return None
+    raise FormError("Unbekannte Aktion.")
 
+
+def _handle_other_post(ctx: RequestContext, action: str) -> str | None:
     if action == "entsoe_token":
         _save_entsoe_token(ctx)
         return None

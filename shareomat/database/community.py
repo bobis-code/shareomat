@@ -95,6 +95,18 @@ def get_community_key(db_path: Path) -> str | None:
         return row["key"] if row else None
 
 
+def original_leg_row_id(db_path: Path) -> int | None:
+    """Internal id of the first LEG ever created (leg-0001 in a normal installation), None without LEG.
+
+    The add-on options, the receive folder state/swisseldex, the raw backup
+    folder and the secret swisseldex.password stay with it (P8d, ADR-0017);
+    every further LEG has its own.
+    """
+    with connect(db_path) as conn:
+        row = conn.execute("SELECT MIN(id) AS id FROM communities").fetchone()
+    return row["id"] if row and row["id"] is not None else None
+
+
 def list_legs(db_path: Path, *, include_archived: bool = False) -> list[dict]:
     """Every LEG as {id, key, name, archived}, in key order (for the LEG selector)."""
     query = "SELECT id, key, display_name, archived_at FROM communities"

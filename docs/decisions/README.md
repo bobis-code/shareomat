@@ -103,6 +103,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
   «Zugangsdaten sichern» verschlüsselt mit Passphrase
 * [ADR-0017](ADR-0017-mehrere-legs-adresse-auswahl-und-rechte.md) —
   mehrere LEGs in der Oberfläche: LEG in der Adresse, LEG-Auswahl, Seite «LEGs», Rechte pro LEG
+* [ADR-0018](ADR-0018-messdaten-und-swisseldex-je-leg.md) —
+  Messdaten und Swisseldex-Empfang je LEG: CommunityID über die eigenen Messpunkte, Freigabesperre
+  je LEG, ein Swisseldex-Konto je LEG
 
 ## Verbindlichkeit
 

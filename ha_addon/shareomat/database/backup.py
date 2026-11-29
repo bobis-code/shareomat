@@ -66,6 +66,7 @@ _METERING_FROM_SCHEMA = 20     # since this schema the SDAT data are only in met
 _DOCUMENTS_ENTRY = "documents/beitritte/"
 _ORIGINALS_ENTRY = "originals/"
 _ORIGINAL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}$")
+_ORIGINAL_LEG = re.compile(r"^leg-[0-9]{4,}$")     # originals of a further LEG: originals/<key>/<name> (P8d)
 RESTORED_ORIGINALS_DIRNAME = "originale-aus-sicherung"
 _MANIFEST_ENTRY = "manifest.json"
 _LOCK = threading.Lock()   # one backup at a time: same-second names can never overwrite each other
@@ -172,7 +173,10 @@ def _allowed_entry(path) -> bool:
     if path in (_DB_ENTRY, _METERING_ENTRY):
         return True
     if path.startswith(_ORIGINALS_ENTRY):
-        return bool(_ORIGINAL_NAME.match(path[len(_ORIGINALS_ENTRY):]))
+        rest = path[len(_ORIGINALS_ENTRY):].split("/")
+        if len(rest) == 2 and _ORIGINAL_LEG.match(rest[0]):
+            rest = rest[1:]
+        return len(rest) == 1 and bool(_ORIGINAL_NAME.match(rest[0]))
     return path.startswith(_DOCUMENTS_ENTRY) and bool(_DOCUMENT_NAME.match(path[len(_DOCUMENTS_ENTRY):]))
 
 
@@ -339,7 +343,7 @@ def _move_aside(db_path: Path, stamp: str) -> Path | None:
 
 def create_backup(
     db_path: Path, target_dir: Path, *, documents_dir: Path | None = None, now: datetime | None = None,
-    originals: list[Path] | None = None,
+    originals: list[Path | tuple[Path, str]] | None = None,
 ) -> BackupInfo:
     """Write one verified backup ZIP into target_dir and return it. Raises BackupError; leaves nothing half-written."""
     db_path = Path(db_path)
@@ -353,7 +357,7 @@ def create_backup(
 
 
 def _create_locked(db_path: Path, target_dir: Path, name: str, created: datetime, documents_dir,
-                   originals: list[Path]) -> BackupInfo:
+                   originals: list[Path | tuple[Path, str]]) -> BackupInfo:
     target_dir.mkdir(parents=True, exist_ok=True)
     final = target_dir / name
     if final.exists():
@@ -378,13 +382,18 @@ def _create_locked(db_path: Path, target_dir: Path, name: str, created: datetime
             files.append({"path": _DOCUMENTS_ENTRY + document.name, "size": document.stat().st_size,
                           "sha256": _sha256(document)})
         kept_originals: list[tuple[Path, str]] = []
-        for original in originals:
+        for item in originals:
+            # A path (original LEG) or (path, LEG key) of a further LEG.
+            original, leg_key = item if isinstance(item, tuple) else (item, "")
+            if leg_key and not _ORIGINAL_LEG.match(leg_key):
+                raise BackupError(f"Ungültige LEG-Kennung {leg_key!r} bei den Originalen.")
             if not original.is_file() or original.is_symlink():
                 raise BackupError(f"Das Original {original.name!r} ohne geprüfte Kopie lässt sich nicht lesen; "
                                   "keine Sicherung geschrieben.")
             digest = _sha256(original)
             # The name as received when it is a plain one, else its SHA-256 (the file is never left out).
-            entry = _ORIGINALS_ENTRY + (original.name if _ORIGINAL_NAME.match(original.name) else f"{digest}.bin")
+            entry = _ORIGINALS_ENTRY + (f"{leg_key}/" if leg_key else "") + (
+                original.name if _ORIGINAL_NAME.match(original.name) else f"{digest}.bin")
             kept_originals.append((original, entry))
             files.append({"path": entry, "size": original.stat().st_size, "sha256": digest})
         manifest = {

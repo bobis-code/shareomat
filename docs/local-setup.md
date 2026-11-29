@@ -132,7 +132,22 @@ python -m shareomat.import_sdat pfad/zum/ordner --db data/shareomat.db
 ```
 
 Es gelten dieselben Prüfungen wie beim Swisseldex-Empfang. Eine schon eingelesene Datei wird nicht
-noch einmal eingelesen, und die Dateien werden nur gelesen.
+noch einmal eingelesen, und die Dateien werden nur gelesen. Bei mehreren LEGs wählt
+`--leg leg-0002` die LEG. Ohne diese Angabe gehen die Dateien in die zuerst angelegte LEG.
+
+## Mehrere LEGs
+
+Unter **System → LEGs** lässt sich eine weitere LEG anlegen, archivieren oder zurückholen
+(ADR-0017). Ab zwei LEGs:
+
+* Oben erscheint eine Auswahl.
+* Jede Seite einer LEG hat die Adresse `/leg/<kennung>/…`.
+
+Jede LEG hat ein eigenes Swisseldex-Konto (ADR-0018):
+
+* Eingerichtet wird es unter **System → Verbindungen**.
+* Der Zeitplan steht unter **Externe Daten**.
+* Die zuerst angelegte LEG behält die Werte aus der Konfigurationsdatei.
 
 ## Sicherung wiederherstellen
 

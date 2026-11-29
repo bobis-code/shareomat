@@ -209,6 +209,23 @@ or a backup.
 (AES-256-GCM, key from the passphrase with scrypt) into `/share/shareomat/backups/`. On a new
 computer put the file into the backup folder and take it over on the same page with the passphrase.
 
+### Several LEGs (0.6.39, 0.6.40)
+
+**System → LEGs** creates, archives and restores a LEG (ADR-0017). Shareomat gives each LEG a key
+(`leg-0001`, `leg-0002`, …) that is never reused. With more than one LEG, a selector at the top
+switches between them, and every page of a LEG has its address `/leg/<key>/…`; with one LEG
+nothing changes. Participants, contracts, meter data, billing and documents of one LEG are never
+shown in another. Rights are checked per LEG on every request; only the installation admin
+reaches the System pages. A user administration in the web interface follows later.
+
+Each LEG has its own Swisseldex account (ADR-0018). The first LEG keeps the add-on options, its
+receive folder and its raw backup folder. A further LEG is set up under **System → Verbindungen**
+only, receives into `state/swisseldex-<key>`, backs up into `<subfolder>/<key>` on the same
+network storage and imports into its own LEG; its schedule is set under **Externe Daten**
+(choose the LEG above the Swisseldex block). Each LEG finds its CommunityID through its own
+metering points, and a new delivery for one LEG no longer stops a billing release in another.
+`python -m shareomat.import_sdat <folder> --leg <key>` reads a folder into a chosen LEG.
+
 ### Automatic Swisseldex sync
 
 Externe Daten → Swisseldex: tick **Automatisch abholen**, choose the interval (1, 3, 6, 12 or
