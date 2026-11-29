@@ -299,6 +299,7 @@ def _accumulate_meters(match_results, owners: dict[str, str], per_meter: dict, p
 
 def _collect_official_for_period(
     db_path: Path, period_start: date, period_end: date, *, decoded: dict | None = None,
+    effective_out: dict | None = None,
 ) -> tuple[list[IntervalReading], list[BillingSourceFile], list[str], list[str], dict]:
     """Official SDAT data source (ADR-0008): measured totals plus the grid operator's split.
 
@@ -307,11 +308,16 @@ def _collect_official_for_period(
     readings; the split replaces the internal allocation. A quarter hour is
     only used when total, LEG and residual energy are all present - a missing
     part is never assumed to be 0.
+
+    `effective_out` receives the effective E66 values of the period, so the monthly-delivery check
+    does not read the same month again (P12).
     """
     from shareomat.database.sdat_store import load_official_values
 
     start_dt, end_dt = _period_bounds(period_start, period_end)
     data = load_official_values(db_path, start_dt, end_dt, document_type="E66", decoded=decoded)
+    if effective_out is not None:
+        effective_out.update(data.values)
     hard: list[str] = []
     soft: list[str] = []
     if not data.community_id:
@@ -442,8 +448,9 @@ def compute_billing_preview(
     # hard: never releasable (wrong or missing basis); soft: releasable only with a written reason.
     # Every stored series is decoded once for the whole computation (concept 12.6: read once).
     decoded: dict = {}
+    effective_e66: dict = {}
     readings, sources, hard, soft, splits, notes = _collect_official_for_period(
-        db_path, period_start, period_end, decoded=decoded,
+        db_path, period_start, period_end, decoded=decoded, effective_out=effective_e66,
     )
     resolver = EligibilityResolver(db_path)
     if resolver.contract_mode:
@@ -550,14 +557,21 @@ def compute_billing_preview(
     groups: dict[tuple, list[IntervalReading]] = {}
     group_tariff: dict[tuple, object] = {}
     group_owners: dict[tuple, dict[str, str]] = {}
+    # The group key depends on the day only: built once per day, not once per value (P12: sorting the
+    # whole assignment for each of the ~3 million values of 1000 participants took most of the preview).
+    key_of_day: dict[date, tuple] = {}
+    day_of_slot: dict[datetime, date] = {}
     for r in billed:
-        day = _local_day(r.slot_start)
-        t = tariffs_by_day[day]
-        owners = eligible_by_day[day]
-        key = (t.id, tuple(sorted(owners.items())))
+        day = day_of_slot.get(r.slot_start)
+        if day is None:
+            day = day_of_slot[r.slot_start] = _local_day(r.slot_start)
+        key = key_of_day.get(day)
+        if key is None:
+            t, owners = tariffs_by_day[day], eligible_by_day[day]
+            key = key_of_day[day] = (t.id, tuple(sorted(owners.items())))
+            group_tariff[key] = t
+            group_owners[key] = owners
         groups.setdefault(key, []).append(r)
-        group_tariff[key] = t
-        group_owners[key] = owners
     tariff_obj: dict[int, object] = {t.id: t for t in group_tariff.values()}
 
     meters_all = list_meters(db_path)
@@ -623,7 +637,8 @@ def compute_billing_preview(
     # Energy clearing: every LEG kWh received was supplied by someone in the same quarter hour.
     received_total = sum(acc["local_received"] for acc in totals.values())
     supplied_total = sum(acc["local_supplied"] for acc in totals.values())
-    basis_hard, basis_soft = _official_monthly_basis(db_path, period_start, period_end, billable, decoded)
+    basis_hard, basis_soft = _official_monthly_basis(db_path, period_start, period_end, billable, decoded,
+                                                     effective_e66=effective_e66)
     hard.extend(basis_hard)
     soft.extend(basis_soft)
     hard.extend(_official_energy_outside_billing(readings, billable, splits))
@@ -803,7 +818,8 @@ def _month_parts(period_start: date, period_end: date) -> list[tuple[date, date]
 
 
 def _official_monthly_basis(db_path: Path, period_start: date, period_end: date, billable,
-                            decoded: dict | None = None) -> tuple[list[str], list[str]]:
+                            decoded: dict | None = None,
+                            effective_e66: dict | None = None) -> tuple[list[str], list[str]]:
     """(hard, soft): bill official data only from the grid operator's monthly delivery.
 
     The grid operator sends non-plausibilised values daily (information only)
@@ -837,14 +853,22 @@ def _official_monthly_basis(db_path: Path, period_start: date, period_end: date,
                 "Tageslieferungen sind nicht plausibilisiert und genügen für die Abrechnung nicht."
             )
             continue
-        effective = load_official_values(db_path, start_dt, end_dt, decoded=decoded).values
-        monthly = load_official_values(db_path, start_dt, end_dt, documents=covering, decoded=decoded).values
+        if effective_e66 is not None:
+            # The values of the whole period, already read by the billing: the rule works per
+            # (point, direction, type, quarter hour), so this part is exactly their subset.
+            effective = {key: value for key, value in effective_e66.items() if start_dt <= key[3] < end_dt}
+        else:
+            effective = load_official_values(db_path, start_dt, end_dt, decoded=decoded).values
+        # Only billed values that do not come from the monthly delivery need comparing with it; when
+        # there are none (the normal case) the monthly delivery is not read a second time (P12).
+        from_daily = [(key, value) for key, value in effective.items()
+                      if value.sha256 not in covering and (key[0].strip().upper(), key[1], key[3]) in wanted]
+        monthly = (load_official_values(db_path, start_dt, end_dt, documents=covering, decoded=decoded).values
+                   if from_daily else {})
         only_daily: dict[str, int] = {}
         differing = 0
-        for key, value in effective.items():
-            point, direction, _, slot = key
-            if (point.strip().upper(), direction, slot) not in wanted or value.sha256 in covering:
-                continue
+        for key, value in from_daily:
+            point = key[0]
             base = monthly.get(key)
             if base is None:
                 only_daily[point] = only_daily.get(point, 0) + 1

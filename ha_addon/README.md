@@ -255,6 +255,9 @@ prices per hour in CHF/kWh, with low, mean and high per day. «Jetzt abrufen» f
 Emsomat (needs the ENTSO-E token). If the SNB rate is not available the page says that the CHF values
 used the neutral 1.0 and are only approximate. Not used for billing; that is the BFE reference price.
 
+The monthly billing preview and the release are faster for larger LEGs (0.6.52, ADR-0028): for 1000
+synthetic participants 224 to 351 s instead of 838 s on the development computer. The result is the same.
+
 Each LEG has its own Swisseldex account (ADR-0018). The first LEG keeps the add-on options, its
 receive folder and its raw backup folder. A further LEG is set up under **System → Verbindungen**
 only, receives into `state/swisseldex-<key>`, backs up into `<subfolder>/<key>` on the same

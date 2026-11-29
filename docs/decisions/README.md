@@ -132,6 +132,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0027](ADR-0027-linux-dienst-und-docker-neustart.md) —
   Linux-Dienst (systemd) mit eigenem Benutzer und gehärtetem Datenordner; Docker startet nach einem
   Absturz neu (`unless-stopped`)
+* [ADR-0028](ADR-0028-sqlite-bleibt-lastmessung.md) —
+  SQLite bleibt; Lastmessung mit 1000 Teilnehmern (nur Entwicklungsrechner), Abrechnung 2,4- bis
+  3,7-mal schneller, Ziel unter 2 Minuten verfehlt und so akzeptiert
 
 ## Verbindlichkeit
 
