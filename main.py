@@ -846,6 +846,27 @@ def _serve_maintenance(runtime: RuntimeConfig, info, shutdown: _ShutdownSequence
     _wait_for_shutdown()
 
 
+def _run_requested_restore(db_path: Path) -> str | None:
+    """A restore requested in the web UI (ADR-0025). Returns the warning for the web UI if it was refused."""
+    from shareomat.database.backup import run_requested_restore
+
+    try:
+        result = run_requested_restore(db_path)
+    except Exception:
+        logger.exception("The requested restore failed unexpectedly")
+        return ("Die angeforderte Wiederherstellung ist unerwartet fehlgeschlagen. Details stehen im Protokoll; "
+                "Daten, die zur Seite gelegt wurden, liegen im Ordner vor-wiederherstellung-<Zeit>.")
+    if result is None:
+        return None
+    if result["ok"]:
+        logger.info("Restored backup %s (requested by %s): %s", result["backup"], result["requested_by"],
+                    result["message"])
+        return None
+    logger.error("Requested restore of %s refused, nothing changed: %s", result["backup"], result["message"])
+    return (f"Die angeforderte Wiederherstellung von {result['backup']} wurde abgebrochen, nichts geändert: "
+            f"{result['message']}")
+
+
 def _reference_warning(db_path: Path) -> str:
     """Cross-file reference check at startup (concept 12.4): every source of a released run in metering.db."""
     from shareomat.database.metering import missing_released_sources
@@ -905,6 +926,7 @@ def _start_and_serve(shutdown: _ShutdownSequence) -> None:
     })
 
     db_path = resolve_db_path()
+    restore_warning = _run_requested_restore(db_path)       # before anything opens the database (15.3)
     maintenance = _open_database(db_path)
     if maintenance is not None:
         _serve_maintenance(runtime, maintenance, shutdown)
@@ -931,7 +953,7 @@ def _start_and_serve(shutdown: _ShutdownSequence) -> None:
     mqtt_client = setup_mqtt(runtime.mqtt)
     if mqtt_client is not None:
         shutdown.add("MQTT", lambda: shutdown_mqtt(mqtt_client))
-    startup_warnings: list[str] = [reference_warning] if reference_warning else []
+    startup_warnings: list[str] = [w for w in (restore_warning, reference_warning) if w]
     if runtime.mqtt.enabled and mqtt_client is None:
         startup_warnings.append(
             "MQTT is enabled but Shareomat could not connect to the broker. "

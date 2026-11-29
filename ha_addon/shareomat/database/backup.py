@@ -322,6 +322,49 @@ def _after_restore(db_path: Path, backup_name: str, manifest: dict) -> int:
     return revoked
 
 
+def _verified_copy(zip_path: Path, work_dir: Path) -> tuple[dict, int, Path, Path]:
+    """Extract the backup into work_dir and run every check on that copy. Raises RestoreError.
+
+    Returns (manifest, schema version, the database copy, the metering.db copy).
+    """
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            manifest = _checked_manifest(archive)
+            for item in manifest["files"]:
+                _extract(archive, item["path"], work_dir / item["path"])
+    except BackupError as exc:
+        raise RestoreError(str(exc)) from exc
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise RestoreError(f"Die Sicherungsdatei ist nicht lesbar ({exc}).") from exc
+    for item in manifest["files"]:
+        if _sha256(work_dir / item["path"]) != item["sha256"]:
+            raise RestoreError(f"Prüfsumme von {item['path']} stimmt nach dem Entpacken nicht.")
+    restored = work_dir / _DB_ENTRY
+    try:
+        integrity, version = _inspect_database(restored)
+    except sqlite3.Error as exc:
+        raise RestoreError(f"Die gesicherte Datenbank lässt sich nicht öffnen ({exc}).") from exc
+    if integrity != "ok":
+        raise RestoreError(f"Die gesicherte Datenbank ist nicht in Ordnung ({integrity}).")
+    if version is None or version != manifest.get("schema_version"):
+        raise RestoreError("Die Schema-Version der gesicherten Datenbank passt nicht zum Inhaltsverzeichnis.")
+    if version > _SCHEMA_VERSION:
+        raise RestoreError(f"Die Sicherung stammt von einer neueren Shareomat-Version (Schema {version}); "
+                           f"diese Version kennt Schema {_SCHEMA_VERSION}. Zuerst Shareomat aktualisieren.")
+    restored_metering = work_dir / _METERING_ENTRY
+    if version >= _METERING_FROM_SCHEMA:
+        if not restored_metering.is_file():
+            raise RestoreError("Die Sicherung enthält die Messdaten (metering.db) nicht.")
+        try:
+            metering_integrity, _ = _inspect_database(restored_metering)
+            _check_references(restored, restored_metering)
+        except (sqlite3.Error, BackupError) as exc:
+            raise RestoreError(f"Die gesicherten Messdaten (metering.db) sind nicht in Ordnung ({exc}).") from exc
+        if metering_integrity != "ok":
+            raise RestoreError(f"Die gesicherten Messdaten (metering.db) sind nicht in Ordnung ({metering_integrity}).")
+    return manifest, version, restored, restored_metering
+
+
 def _move_aside(db_path: Path, stamp: str) -> Path | None:
     """Move the database (with WAL files), the documents and the recomputable side databases to a new folder."""
     folder = db_path.parent
@@ -336,8 +379,18 @@ def _move_aside(db_path: Path, stamp: str) -> Path | None:
         return None
     aside = folder / f"vor-wiederherstellung-{stamp}"
     aside.mkdir()
-    for item in present:
-        os.replace(item, aside / item.name)
+    moved: list[Path] = []
+    try:
+        for item in present:
+            os.replace(item, aside / item.name)
+            moved.append(item)
+    except OSError as exc:
+        # All or nothing: what was already moved goes back, so the installation stays as it was.
+        for item in reversed(moved):
+            os.replace(aside / item.name, item)
+        aside.rmdir()
+        raise RestoreError(f"Der bisherige Stand liess sich nicht zur Seite legen ({exc}); nichts geändert. "
+                           "Läuft Shareomat noch?") from exc
     return aside
 
 
@@ -463,41 +516,7 @@ def restore_backup(zip_path: Path, db_path: Path, *, now: datetime | None = None
     _refuse_if_in_use(db_path)
     with tempfile.TemporaryDirectory(prefix=".wiederherstellung-", dir=db_path.parent) as work:
         work_dir = Path(work)
-        try:
-            with zipfile.ZipFile(zip_path) as archive:
-                manifest = _checked_manifest(archive)
-                for item in manifest["files"]:
-                    _extract(archive, item["path"], work_dir / item["path"])
-        except BackupError as exc:
-            raise RestoreError(str(exc)) from exc
-        except (zipfile.BadZipFile, OSError) as exc:
-            raise RestoreError(f"Die Sicherungsdatei ist nicht lesbar ({exc}).") from exc
-        for item in manifest["files"]:
-            if _sha256(work_dir / item["path"]) != item["sha256"]:
-                raise RestoreError(f"Prüfsumme von {item['path']} stimmt nach dem Entpacken nicht.")
-        restored = work_dir / _DB_ENTRY
-        try:
-            integrity, version = _inspect_database(restored)
-        except sqlite3.Error as exc:
-            raise RestoreError(f"Die gesicherte Datenbank lässt sich nicht öffnen ({exc}).") from exc
-        if integrity != "ok":
-            raise RestoreError(f"Die gesicherte Datenbank ist nicht in Ordnung ({integrity}).")
-        if version is None or version != manifest.get("schema_version"):
-            raise RestoreError("Die Schema-Version der gesicherten Datenbank passt nicht zum Inhaltsverzeichnis.")
-        if version > _SCHEMA_VERSION:
-            raise RestoreError(f"Die Sicherung stammt von einer neueren Shareomat-Version (Schema {version}); "
-                               f"diese Version kennt Schema {_SCHEMA_VERSION}. Zuerst Shareomat aktualisieren.")
-        restored_metering = work_dir / _METERING_ENTRY
-        if version >= _METERING_FROM_SCHEMA:
-            if not restored_metering.is_file():
-                raise RestoreError("Die Sicherung enthält die Messdaten (metering.db) nicht.")
-            try:
-                metering_integrity, _ = _inspect_database(restored_metering)
-                _check_references(restored, restored_metering)
-            except (sqlite3.Error, BackupError) as exc:
-                raise RestoreError(f"Die gesicherten Messdaten (metering.db) sind nicht in Ordnung ({exc}).") from exc
-            if metering_integrity != "ok":
-                raise RestoreError(f"Die gesicherten Messdaten (metering.db) sind nicht in Ordnung ({metering_integrity}).")
+        manifest, version, restored, restored_metering = _verified_copy(zip_path, work_dir)
         revoked = _after_restore(restored, zip_path.name, manifest)
         documents = sum(1 for item in manifest["files"] if item["path"].startswith(_DOCUMENTS_ENTRY))
 
@@ -522,3 +541,109 @@ def restore_backup(zip_path: Path, db_path: Path, *, now: datetime | None = None
                                "der bisherige Stand ist wieder da.") from exc
     return RestoreResult(db_path=db_path, schema_version=version, backup_created_at=str(manifest.get("created_at", "")),
                          documents=documents, sessions_revoked=revoked, moved_aside=moved_aside)
+
+
+# ── Restore requested in the web UI (concept 15.3, ADR-0025) ─────────────────
+
+RESTORE_REQUEST_FILE = "wiederherstellung-angefordert.json"
+RESTORE_RESULT_FILE = "wiederherstellung-ergebnis.json"
+
+
+@dataclass
+class BackupCheck:
+    name: str
+    created_at: str
+    schema_version: int
+    documents: int
+
+
+def _write_json(path: Path, data: dict) -> None:
+    part = path.with_name(path.name + ".part")
+    part.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(part, path)
+
+
+def _read_json(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return {"ok": False, "message": f"{path.name} ist nicht lesbar"}
+    return data if isinstance(data, dict) else None
+
+
+def check_backup(zip_path: Path, work_parent: Path) -> BackupCheck:
+    """Every check of a restore on an extracted copy, which is then thrown away. Raises RestoreError."""
+    zip_path = Path(zip_path)
+    if not zip_path.is_file() or zip_path.is_symlink():
+        raise RestoreError("Die Sicherungsdatei wurde nicht gefunden.")
+    with tempfile.TemporaryDirectory(prefix=".pruefung-", dir=work_parent) as work:
+        manifest, version, _restored, _metering = _verified_copy(zip_path, Path(work))
+    documents = sum(1 for item in manifest["files"] if item["path"].startswith(_DOCUMENTS_ENTRY))
+    return BackupCheck(name=zip_path.name, created_at=str(manifest.get("created_at", "")), schema_version=version,
+                       documents=documents)
+
+
+def request_restore(db_path: Path, zip_path: Path, *, requested_by: str) -> BackupCheck:
+    """Check the backup now and leave a request that the next start carries out (before anything opens the
+    database). The SHA-256 of the file is kept: a file changed in between is refused at the start."""
+    db_path, zip_path = Path(db_path), Path(zip_path)
+    check = check_backup(zip_path, db_path.parent)
+    _write_json(db_path.parent / RESTORE_REQUEST_FILE, {
+        "backup": zip_path.name, "path": str(zip_path.resolve()), "sha256": _sha256(zip_path),
+        "created_at": check.created_at, "schema_version": check.schema_version,
+        "requested_at": now_iso(), "requested_by": requested_by,
+    })
+    return check
+
+
+def pending_restore(db_path: Path) -> dict | None:
+    """The restore waiting for the next start, or None."""
+    return _read_json(Path(db_path).parent / RESTORE_REQUEST_FILE)
+
+
+def cancel_restore(db_path: Path) -> bool:
+    """Withdraw the request; True if there was one."""
+    try:
+        (Path(db_path).parent / RESTORE_REQUEST_FILE).unlink()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def run_requested_restore(db_path: Path, *, now: datetime | None = None) -> dict | None:
+    """At the start, before the database is opened: carry out a requested restore. None = nothing requested.
+
+    The request is removed first, so a failing restore never repeats itself at every start. The result
+    (ok, or the reason for refusing; then nothing was changed) stays in RESTORE_RESULT_FILE for the page.
+    """
+    db_path = Path(db_path)
+    request_file = db_path.parent / RESTORE_REQUEST_FILE
+    request = _read_json(request_file)
+    if request is None:
+        return None
+    request_file.unlink(missing_ok=True)
+    result = {"backup": str(request.get("backup", "?")), "requested_by": str(request.get("requested_by", "")),
+              "at": (now or datetime.now(timezone.utc)).isoformat()}
+    zip_path = Path(str(request.get("path", "")))
+    try:
+        if not request.get("path") or not zip_path.is_file() or zip_path.is_symlink():
+            raise RestoreError("Die Sicherungsdatei ist nicht mehr da.")
+        if _sha256(zip_path) != request.get("sha256"):
+            raise RestoreError("Die Sicherungsdatei wurde seit der Anforderung verändert.")
+        restored = restore_backup(zip_path, db_path, now=now)
+    except RestoreError as exc:
+        result.update(ok=False, message=str(exc))
+    else:
+        result.update(ok=True, message=(
+            f"Sicherung vom {restored.backup_created_at} wiederhergestellt (Schema {restored.schema_version}, "
+            f"{restored.documents} Dokument(e)); alle Sitzungen beendet."),
+            moved_aside=str(restored.moved_aside) if restored.moved_aside else "")
+    _write_json(db_path.parent / RESTORE_RESULT_FILE, result)
+    return result
+
+
+def last_restore_result(db_path: Path) -> dict | None:
+    """The outcome of the last restore requested in the web UI, or None."""
+    return _read_json(Path(db_path).parent / RESTORE_RESULT_FILE)

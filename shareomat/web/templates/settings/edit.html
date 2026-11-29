@@ -81,6 +81,34 @@
 
 <div class="card">
   <h2>Sicherung</h2>
+  {% if restore_pending %}
+  <div class="notice-err" style="margin-bottom:10px">
+    <strong>Wiederherstellung angefordert:</strong> <span style="font-family:monospace">{{ restore_pending.backup }}</span>
+    (Sicherung vom {{ restore_pending.created_at }}, angefordert von {{ restore_pending.requested_by }}).
+    Sie läuft beim nächsten Start von Shareomat: in Home Assistant das Add-on neu starten, mit Docker
+    <span style="font-family:monospace">docker compose restart</span>. Der heutige Stand wird dabei nicht gelöscht,
+    sondern in den Ordner <span style="font-family:monospace">vor-wiederherstellung-&lt;Zeit&gt;</span> gelegt.
+    Danach sind alle abgemeldet; es gelten die Passwörter aus der Sicherung.
+    <form method="post" action="{{ url_for('settings', suffix='/backup/restore_cancel') }}" style="margin-top:8px">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% if backup_password_needed %}
+      <div class="field">
+        <label for="restore_cancel_password">Ihr Shareomat-Passwort (zur Bestätigung)</label>
+        <input type="password" id="restore_cancel_password" name="confirm_password" autocomplete="current-password" required>
+      </div>
+      {% endif %}
+      <button type="submit" class="btn-secondary">Anforderung zurücknehmen</button>
+    </form>
+  </div>
+  {% endif %}
+  {% if restore_result %}
+  <div class="{{ 'notice-ok' if restore_result.ok else 'notice-err' }}" style="margin-bottom:10px">
+    Letzte Wiederherstellung ({{ restore_result.backup }}{% if restore_result.requested_by %}, angefordert von
+    {{ restore_result.requested_by }}{% endif %}): {{ 'ausgeführt. ' if restore_result.ok else 'abgebrochen, nichts geändert. ' }}{{ restore_result.message }}
+    {% if restore_result.moved_aside %}Der vorherige Stand liegt in
+    <span style="font-family:monospace">{{ restore_result.moved_aside }}</span>.{% endif %}
+  </div>
+  {% endif %}
   <p class="field-hint" style="margin-bottom:10px">
     Erstellt eine geprüfte Kopie der Datenbank (Teilnehmer, Messpunkte, Verträge, Abrechnungen,
     Belege, Audit-Log) und der hochgeladenen Beitrittserklärungen als eine ZIP-Datei.
@@ -133,6 +161,28 @@
   {% endif %}
   <p class="field-hint" style="margin-top:8px">Alte Sicherungen löscht Shareomat nie selbst. Nicht mehr
     benötigte Dateien bitte im Ordner von Hand entfernen.</p>
+
+  {% if not restore_pending %}
+  <details style="margin-top:12px"><summary>Sicherung wiederherstellen</summary>
+    <form class="form-card" method="post" action="{{ url_for('settings', suffix='/backup/restore') }}" style="margin-top:8px">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <p class="field-hint">Shareomat prüft die Sicherung jetzt vollständig. Wiederhergestellt wird sie beim nächsten
+        Start, bevor etwas anderes läuft. Der heutige Stand wird nicht gelöscht, sondern zur Seite gelegt. Eine
+        Sicherung von einem anderen Rechner zuerst in den Ordner oben kopieren.</p>
+      <div class="field">
+        <label for="restore_name">Sicherung</label>
+        <select id="restore_name" name="name">
+          {% for b in backups %}<option value="{{ b.name }}">{{ b.created_at.astimezone().strftime('%d.%m.%Y %H:%M') }} — {{ b.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="restore_password">Ihr Shareomat-Passwort (immer nötig)</label>
+        <input type="password" id="restore_password" name="confirm_password" autocomplete="current-password" required>
+      </div>
+      <div class="actions-row"><button type="submit" class="btn-danger">Prüfen und beim nächsten Start wiederherstellen</button></div>
+    </form>
+  </details>
+  {% endif %}
   {% else %}
   <p class="ts" style="margin-top:10px">Noch keine Sicherung vorhanden.</p>
   {% endif %}

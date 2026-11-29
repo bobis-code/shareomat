@@ -12,6 +12,9 @@ Purpose:
     POST /settings                 save processing settings
     POST /settings/backup          create a backup (password if the last entry is older than 10 min)
     POST /settings/backup/confirm  only confirm the password, so existing backups can be downloaded
+    POST /settings/backup/restore  check a backup and have the next start restore it (name; the password
+                                   every time, ADR-0025)
+    POST /settings/backup/restore_cancel  withdraw that request
     POST /settings/raw_backup      raw backup of the Swisseldex originals (password again, audit log);
                                    switching to "required" runs the storage test first
     POST /settings/raw_backup/test test the chosen storage with one small file (it stays there)
@@ -36,7 +39,18 @@ from shareomat.core.collector.raw_backup import (
     validate_subdir,
 )
 from shareomat.database.audit import log_event
-from shareomat.database.backup import BackupError, backup_dir, create_backup, list_backups
+from shareomat.database.backup import (
+    BackupError,
+    RestoreError,
+    backup_dir,
+    cancel_restore,
+    create_backup,
+    find_backup,
+    last_restore_result,
+    list_backups,
+    pending_restore,
+    request_restore,
+)
 from shareomat.database.settings import get_operation_settings, save_operation_settings
 from shareomat.leg_const import RAW_BACKUP_MODE_OFF, RAW_BACKUP_MODE_REQUIRED
 from shareomat.web.rendering import FormError, RequestContext, render_page
@@ -160,6 +174,7 @@ def handle_get(ctx: RequestContext) -> str:
         backup_password_needed=recent_auth_required(current_principal()),
         raw_backup=_raw_backup_view(settings), raw_backup_modes=RAW_BACKUP_MODES,
         raw_backup_check=get_state().get().get("raw_backup_check"),
+        restore_pending=pending_restore(ctx.db_path), restore_result=last_restore_result(ctx.db_path),
     )
 
 
@@ -190,6 +205,48 @@ def _create_backup(ctx: RequestContext) -> None:
     get_state().set_flash(f"Sicherung erstellt und geprüft: {info.name}.", ok=True)
 
 
+def _restore_warning(name: str) -> str:
+    return (f"Wiederherstellung von {name} ist angefordert und läuft beim nächsten Start von Shareomat. Was ab jetzt "
+            "geändert wird, liegt danach nur noch im Ordner vor-wiederherstellung-<Zeit>.")
+
+
+def _request_restore(ctx: RequestContext) -> None:
+    from shareomat.database.auth import verify_user_password
+    from shareomat.security.context import current_principal
+
+    principal = current_principal()
+    # The password every time, not only after 10 minutes: the next start replaces all data.
+    if principal is None or not verify_user_password(ctx.db_path, principal.user_id,
+                                                     ctx.form.get("confirm_password", "")):
+        raise FormError("Zum Wiederherstellen bitte Ihr Shareomat-Passwort eingeben.")
+    if ctx.runtime is None:
+        raise FormError("Keine Laufzeitkonfiguration: Sicherungsordner unbekannt.")
+    if pending_restore(ctx.db_path) is not None:
+        raise FormError("Es ist schon eine Wiederherstellung angefordert. Zuerst zurücknehmen.")
+    info = find_backup(backup_dir(ctx.runtime), ctx.form.get("name", ""))
+    if info is None:
+        raise FormError("Diese Sicherung gibt es nicht.")
+    try:
+        check = request_restore(ctx.db_path, info.path, requested_by=principal.username)
+    except RestoreError as exc:
+        raise FormError(f"Diese Sicherung lässt sich nicht wiederherstellen, nichts angefordert: {exc}")
+    log_event(ctx.db_path, "backup", info.name, "restore_requested",
+              f"Sicherung vom {check.created_at}, Schema {check.schema_version}, durch {principal.username}")
+    get_state().add_warning(_restore_warning(info.name))
+    get_state().set_flash(f"Sicherung {info.name} geprüft. Shareomat jetzt neu starten, dann wird sie "
+                          "wiederhergestellt.", ok=True)
+
+
+def _cancel_restore(ctx: RequestContext) -> None:
+    pending = pending_restore(ctx.db_path)
+    if pending is None or not cancel_restore(ctx.db_path):
+        raise FormError("Es ist keine Wiederherstellung angefordert.")
+    name = str(pending.get("backup", "?"))
+    log_event(ctx.db_path, "backup", name, "restore_cancelled", "Anforderung zurückgenommen")
+    get_state().discard_warning(_restore_warning(name))
+    get_state().set_flash("Wiederherstellung zurückgenommen. Beim nächsten Start bleibt alles, wie es ist.", ok=True)
+
+
 def handle_post(ctx: RequestContext) -> str | None:
     """Save the raw backup settings, test them, or create a backup / confirm the password for downloads."""
     if ctx.segments == ["backup"]:
@@ -200,6 +257,12 @@ def handle_post(ctx: RequestContext) -> str | None:
         return None
     if ctx.segments == ["raw_backup", "test"]:
         _test_raw_backup(ctx)
+        return None
+    if ctx.segments == ["backup", "restore"]:
+        _request_restore(ctx)
+        return None
+    if ctx.segments == ["backup", "restore_cancel"]:
+        _cancel_restore(ctx)
         return None
     if ctx.segments == ["backup", "confirm"]:
         # The password itself is checked by the web server before this runs.

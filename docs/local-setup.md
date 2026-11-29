@@ -188,7 +188,24 @@ Unter **System → Benutzer** lassen sich weitere Konten anlegen (ADR-0020):
 ## Sicherung wiederherstellen
 
 Eine Sicherung aus **Einstellungen → Sicherung** (`shareomat-sicherung-….zip`) lässt sich ohne
-Home Assistant zurückspielen, auch auf einem neuen Rechner.
+Home Assistant zurückspielen, auch auf einem neuen Rechner. Es gibt zwei Wege. Beide machen
+dieselben Prüfungen.
+
+**In der Oberfläche** (ADR-0025, nur Installations-Admin):
+
+1. Eine Sicherung von einem anderen Rechner zuerst in den Sicherungsordner kopieren (angezeigt
+   unter **Einstellungen → Sicherung**).
+2. Unter «Sicherung wiederherstellen» die Sicherung wählen, das Passwort eingeben (immer nötig)
+   und «Prüfen und beim nächsten Start wiederherstellen» wählen. Shareomat prüft die Sicherung
+   sofort. Eine fehlerhafte Sicherung wird gar nicht erst angefordert.
+3. Shareomat neu starten (Home Assistant: Add-on neu starten; Docker: `docker compose restart`).
+   Der Start stellt die Sicherung wieder her, bevor irgendetwas die Datenbank öffnet.
+   * Bis zum Neustart lässt sich die Anforderung zurücknehmen.
+   * Wurde die Datei inzwischen verändert, lehnt der Start ab und ändert nichts.
+   * Das Ergebnis steht danach unter **Einstellungen → Sicherung**. Eine Ablehnung erscheint
+     zusätzlich als Warnung.
+
+**Auf der Kommandozeile:**
 
 1. **Shareomat beenden** (Docker: `docker compose stop`; nativ: Prozess beenden).
 2. Wiederherstellen, im Projektordner:
@@ -209,7 +226,9 @@ Was dabei geschieht:
   * `integrity_check`;
   * Schema-Version: Eine Sicherung einer neueren Shareomat-Version wird abgelehnt.
 
-  Schlägt etwas fehl, bricht die Wiederherstellung ab und **ändert nichts**.
+  Schlägt etwas fehl, bricht die Wiederherstellung ab und **ändert nichts**. Das gilt auch, wenn
+  der bisherige Stand nicht ganz zur Seite gelegt werden kann (z. B. weil Shareomat noch läuft):
+  Was schon verschoben war, kommt zurück.
 * Was bisher im Datenordner lag, wandert unverändert nach `vor-wiederherstellung-<Zeit>/`:
   die Datenbank, `metering.db`, die Dokumente, `live.db` und `coordinator.db`. Eine Sicherung ab
   0.6.37 enthält `metering.db` und wird ohne sie abgewiesen.

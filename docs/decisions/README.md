@@ -123,6 +123,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0024](ADR-0024-webzugriff-ohne-ingress.md) —
   Bind-Adresse einstellbar (Standard nur dieser Rechner), unverschlüsseltes HTTP nur lokal, über
   Ingress oder von eingetragenen Adressen; strenge Content-Security-Policy für HTML-Seiten
+* [ADR-0025](ADR-0025-wiederherstellung-in-der-oberflaeche.md) —
+  Wiederherstellung in der Oberfläche anfordern (geprüft, Passwort jedes Mal), ausgeführt beim
+  nächsten Start vor allem anderen; Zur-Seite-Legen alles oder nichts
 
 ## Verbindlichkeit
 

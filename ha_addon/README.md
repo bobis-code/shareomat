@@ -235,6 +235,11 @@ Content-Security-Policy.
 
 The installed version is shown at the bottom left of the menu, below the LEG name (0.6.47).
 
+A backup can be restored from **Einstellungen → Sicherung** (0.6.48, ADR-0025): choose it, enter your
+password, and restart the add-on. The backup is checked at once; the restart restores it before
+anything else runs. The current state is moved to `vor-wiederherstellung-<time>/`, never deleted. A
+backup from another computer must first be copied to `share/shareomat/backups` (e.g. via Samba).
+
 Each LEG has its own Swisseldex account (ADR-0018). The first LEG keeps the add-on options, its
 receive folder and its raw backup folder. A further LEG is set up under **System → Verbindungen**
 only, receives into `state/swisseldex-<key>`, backs up into `<subfolder>/<key>` on the same
