@@ -45,6 +45,9 @@ logger = logging.getLogger(__name__)
 SESSION_HOURS = 12              # normal login: absolute lifetime
 SESSION_IDLE_MINUTES = 30       # normal login: ends after this much inactivity
 REMEMBER_DAYS = 30              # "Auf diesem Gerät angemeldet bleiben"
+REMEMBER_IDLE_DAYS = 7          # ... and ends after a week without use (E10, ADR-0023)
+KEEP_ENDED_SESSIONS_DAYS = 30   # expired or revoked sessions are deleted this long after (concept 14.4)
+KEEP_ATTEMPTS_DAYS = 90         # login attempts are deleted after this (audit_events are never deleted)
 RECENT_AUTH_MINUTES = 10        # bank-account changes need a password entered this recently
 ATTEMPT_WINDOW_MINUTES = 15
 SLOWDOWN_AFTER_USER_FAILURES = 5     # account: from here on every attempt waits a little longer
@@ -275,6 +278,58 @@ def reset_password(db_path: Path, user_id: int, start_password: str) -> None:
             record_event(conn, "auth_user", user_id, "password_reset", "Startpasswort gesetzt, alle Sitzungen beendet")
 
 
+# ── login rules (ADR-0023) ──────────────────────────────────────────────────
+
+
+def remember_allowed(db_path: Path) -> bool:
+    """Whether "angemeldet bleiben" is offered (switch off for a server reachable from the internet)."""
+    with connect(db_path) as conn:
+        return _state_get(conn, "allow_remember") != "0"
+
+
+def set_remember_allowed(db_path: Path, allowed: bool) -> int:
+    """Switch "angemeldet bleiben" on or off; off ends every such session. Returns how many were ended."""
+    now = now_iso()
+    with connect(db_path) as conn:
+        with conn:
+            _state_set(conn, "allow_remember", "1" if allowed else "0")
+            ended = 0
+            if not allowed:
+                ended = conn.execute("UPDATE auth_sessions SET revoked_at = ? WHERE remember = 1 AND revoked_at IS NULL",
+                                     (now,)).rowcount
+            record_event(conn, "auth", "remember", "allowed" if allowed else "not_allowed",
+                         "Angemeldet bleiben erlaubt" if allowed else f"Angemeldet bleiben abgeschaltet, {ended} Sitzung(en) beendet")
+    return ended
+
+
+def prune_login_data(db_path: Path, *, now: datetime | None = None) -> tuple[int, int]:
+    """Delete sessions ended more than 30 days ago and login attempts older than 90 days (concept 14.4).
+
+    The audit log (audit_events) is never touched. Returns (sessions, attempts) deleted; the time of the
+    run is kept in auth_state for the page «Benutzer».
+    """
+    moment = now or _now()
+    ended_before = (moment - timedelta(days=KEEP_ENDED_SESSIONS_DAYS)).isoformat()
+    attempts_before = (moment - timedelta(days=KEEP_ATTEMPTS_DAYS)).isoformat()
+    with connect(db_path) as conn:
+        with conn:
+            sessions = conn.execute(
+                "DELETE FROM auth_sessions WHERE (revoked_at IS NOT NULL AND revoked_at < ?) OR expires_at < ?",
+                (ended_before, ended_before)).rowcount
+            attempts = conn.execute("DELETE FROM auth_attempts WHERE attempted_at < ?", (attempts_before,)).rowcount
+            _state_set(conn, "login_data_pruned_at", f"{moment.isoformat()}|{sessions}|{attempts}")
+    return sessions, attempts
+
+
+def last_prune(db_path: Path) -> tuple[datetime, int, int] | None:
+    with connect(db_path) as conn:
+        raw = _state_get(conn, "login_data_pruned_at")
+    if not raw:
+        return None
+    moment, sessions, attempts = raw.split("|")
+    return datetime.fromisoformat(moment), int(sessions), int(attempts)
+
+
 def set_leg_role(db_path: Path, user_id: int, community_id: int, role: str | None) -> None:
     """The role of a user in one LEG (None: no access)."""
     if role is not None and role not in LEG_ROLE_NAMES:
@@ -395,7 +450,10 @@ def resolve_session(db_path: Path, token: str) -> Session | None:
         return None
     session = _row_session(r)
     now = _now()
-    idle_limit = session.expires_at if session.remember else session.last_seen_at + timedelta(minutes=SESSION_IDLE_MINUTES)
+    if session.remember:
+        idle_limit = min(session.expires_at, session.last_seen_at + timedelta(days=REMEMBER_IDLE_DAYS))
+    else:
+        idle_limit = session.last_seen_at + timedelta(minutes=SESSION_IDLE_MINUTES)
     if not session.user.enabled or now >= session.expires_at or now >= idle_limit:
         return None
     if (now - session.last_seen_at).total_seconds() >= _TOUCH_SECONDS:

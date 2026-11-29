@@ -44,6 +44,7 @@ from shareomat.database.auth import (
     has_users,
     issue_setup_code,
     mark_recent_auth,
+    remember_allowed,
     resolve_session,
     revoke_session,
     setup_needed,
@@ -198,7 +199,8 @@ def _login_form(handler, ingress_path: str, *, error: str = "", username: str = 
     set_cookie(handler, LOGIN_CSRF_COOKIE, token, max_age=3600, same_site="Strict")
     handler._send_html(render_standalone(
         "auth/login.html", ingress_path, login_csrf=token, error=error, username=username, next_path=next_path,
-        remember_days=REMEMBER_DAYS, insecure=not is_https(handler) and not is_loopback(handler)),
+        remember_days=REMEMBER_DAYS, remember_allowed=remember_allowed(get_state().db_path),
+        insecure=not is_https(handler) and not is_loopback(handler)),
         status=status)
 
 
@@ -208,7 +210,8 @@ def _setup_form(handler, ingress_path: str, *, error: str = "", username: str = 
     set_cookie(handler, LOGIN_CSRF_COOKIE, token, max_age=3600, same_site="Strict")
     handler._send_html(render_standalone(
         "auth/first_login.html", ingress_path, login_csrf=token, error=error, username=username,
-        reset=has_users(db_path), remember_days=REMEMBER_DAYS), status=status)
+        reset=has_users(db_path), remember_days=REMEMBER_DAYS, remember_allowed=remember_allowed(db_path)),
+        status=status)
 
 
 def _login_csrf_ok(handler, form: dict) -> bool:
@@ -234,6 +237,7 @@ def _start_session(handler, ingress_path: str, user_id: int, remember: bool, nex
     old = resolve_session(db_path, cookie_value(handler, SESSION_COOKIE))
     if old is not None:
         revoke_session(db_path, old.id)          # new token on every login (no session fixation)
+    remember = remember and remember_allowed(db_path)      # switched off: never a long session (ADR-0023)
     token, _session = create_session(db_path, user_id, remember=remember,
                                      user_agent=handler.headers.get("User-Agent", ""))
     # Exactly ONE Set-Cookie: HA Ingress passes response headers on as a plain dict, so a second cookie

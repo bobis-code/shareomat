@@ -117,6 +117,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0022](ADR-0022-mqtt-und-emsomat-gehoeren-zur-ersten-leg.md) —
   die MQTT- und Emsomat-Verbindung der Installation gehört zur ersten LEG; eigene Verbindungen
   weiterer LEGs offen
+* [ADR-0023](ADR-0023-anmelderegeln-und-aufraeumen.md) —
+  «Angemeldet bleiben» höchstens 30 Tage und 7 Tage ohne Nutzung, abschaltbar; tägliches Aufräumen
+  der Login-Daten, das Änderungsprotokoll bleibt
 
 ## Verbindlichkeit
 

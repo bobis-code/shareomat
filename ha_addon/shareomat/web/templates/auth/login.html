@@ -20,8 +20,8 @@
       <label for="password">Passwort</label>
       <input type="password" id="password" name="password" autocomplete="current-password" required {{ 'autofocus' if username }}>
       <label class="auth-check"><input type="checkbox" onchange="document.getElementById('password').type = this.checked ? 'text' : 'password'"> Passwort anzeigen</label>
-      <label class="auth-check"><input type="checkbox" name="remember"> Auf diesem Gerät {{ remember_days }} Tage angemeldet bleiben</label>
-      <p class="ts" style="margin:0 0 12px">Nur auf dem eigenen Handy oder Computer ankreuzen.</p>
+      {% if remember_allowed %}<label class="auth-check"><input type="checkbox" name="remember"> Auf diesem Gerät {{ remember_days }} Tage angemeldet bleiben (endet nach 7 Tagen ohne Nutzung)</label>
+      <p class="ts" style="margin:0 0 12px">Nur auf dem eigenen Handy oder Computer ankreuzen.</p>{% endif %}
       <button type="submit" class="auth-submit">Anmelden</button>
     </form>
     {% if insecure %}

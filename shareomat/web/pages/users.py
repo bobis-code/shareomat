@@ -19,6 +19,7 @@ Notes:
         POST /<id>/admin            installation admin on/off (admin=1|0)
         POST /<id>/enabled          lock / unlock (enabled=1|0)
         POST /<id>/password         a new start password
+        POST /remember              "angemeldet bleiben" allowed or not (allowed=1|0, ADR-0023)
     Everything needs users.manage: the installation admin, with the password
     again, audited. Nothing is deleted: a locked account keeps its history.
     Your own account can't be locked or lose its admin rights here, and the
@@ -28,9 +29,16 @@ Notes:
 from __future__ import annotations
 
 from shareomat.database.auth import (
+    KEEP_ATTEMPTS_DAYS,
+    KEEP_ENDED_SESSIONS_DAYS,
     LEG_ROLE_NAMES,
+    REMEMBER_DAYS,
+    REMEMBER_IDLE_DAYS,
     AuthError,
     all_leg_roles,
+    last_prune,
+    remember_allowed,
+    set_remember_allowed,
     create_user,
     get_user,
     list_users,
@@ -107,13 +115,23 @@ def handle_get(ctx: RequestContext) -> str:
     principal = current_principal()
     rows = [{"user": user, "roles": roles.get(user.id, {}), "is_self": principal is not None and principal.user_id == user.id,
              "admin": user.is_installation_admin or user.role == "admin"} for user in list_users(ctx.db_path)]
-    return render_page("users/list.html", ctx, "users", rows=rows, legs=legs, role_choices=_ROLE_CHOICES)
+    return render_page("users/list.html", ctx, "users", rows=rows, legs=legs, role_choices=_ROLE_CHOICES,
+                       remember_allowed=remember_allowed(ctx.db_path), remember_days=REMEMBER_DAYS,
+                       remember_idle_days=REMEMBER_IDLE_DAYS, last_prune=last_prune(ctx.db_path),
+                       keep_sessions_days=KEEP_ENDED_SESSIONS_DAYS, keep_attempts_days=KEEP_ATTEMPTS_DAYS)
 
 
 def handle_post(ctx: RequestContext) -> str | None:
     segments = ctx.segments
     if segments == ["new"]:
         _create(ctx)
+        return None
+    if segments == ["remember"]:
+        allowed = ctx.form.get("allowed") == "1"
+        ended = set_remember_allowed(ctx.db_path, allowed)
+        get_state().set_flash("«Angemeldet bleiben» ist erlaubt." if allowed else
+                              f"«Angemeldet bleiben» ist abgeschaltet; {ended} so angemeldete(s) Gerät(e) abgemeldet.",
+                              ok=True)
         return None
     if len(segments) != 2:
         raise FormError("Unbekannte Aktion.")

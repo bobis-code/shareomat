@@ -223,6 +223,11 @@ start password (the account sets its own at the first login), gives a role per L
 locked, never deleted. You can't lock yourself out: your own account and the last installation admin
 are protected.
 
+«Auf diesem Gerät angemeldet bleiben» lasts at most 30 days and ends after 7 days without use
+(0.6.45, ADR-0023). On the page Benutzer you can switch it off, e.g. for a server reachable from the
+internet; switching off logs those devices out. Old sessions (30 days after they ended) and login
+attempts (after 90 days) are deleted daily; the audit log is never deleted.
+
 Each LEG has its own Swisseldex account (ADR-0018). The first LEG keeps the add-on options, its
 receive folder and its raw backup folder. A further LEG is set up under **System → Verbindungen**
 only, receives into `state/swisseldex-<key>`, backs up into `<subfolder>/<key>` on the same

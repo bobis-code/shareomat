@@ -30,7 +30,7 @@
       <input type="password" id="password_repeat" name="password_repeat" autocomplete="new-password" minlength="12" required>
       <p class="ts" style="margin:0 0 10px">Tipp: ein Satz aus mehreren Wörtern ist sicher und gut zu merken,
         z. B. «Sonne scheint auf unser Dach 2026».</p>
-      <label class="auth-check"><input type="checkbox" name="remember"> Auf diesem Gerät {{ remember_days }} Tage angemeldet bleiben</label>
+      {% if remember_allowed %}<label class="auth-check"><input type="checkbox" name="remember"> Auf diesem Gerät {{ remember_days }} Tage angemeldet bleiben (endet nach 7 Tagen ohne Nutzung)</label>{% endif %}
       <button type="submit" class="auth-submit">{{ 'Passwort speichern' if reset else 'Zugang einrichten' }}</button>
     </form>
     {% if reset %}<p class="ts auth-note">Das bisherige Passwort gilt, bis hier ein neues gespeichert ist. Danach die

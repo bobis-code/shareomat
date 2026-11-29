@@ -775,6 +775,29 @@ def _publish_ha_discovery(mqtt_client: object, runtime: RuntimeConfig, db_path: 
         logger.exception("HA Discovery could not be published; everything else keeps running")
 
 
+_LOGIN_PRUNE_INTERVAL_SECONDS = 24 * 3600
+
+
+def _prune_login_data_daily(db_path: Path) -> None:
+    """Delete old sessions and login attempts at start and then once a day (ADR-0023). Never the audit log."""
+    from shareomat.database.auth import prune_login_data
+
+    while not _SHUTDOWN.is_set():
+        try:
+            sessions, attempts = prune_login_data(db_path)
+            if sessions or attempts:
+                logger.info("Login data cleaned up: %d old session(s), %d old login attempt(s)", sessions, attempts)
+        except Exception:
+            logger.exception("Login data cleanup failed; it runs again tomorrow")
+        if _SHUTDOWN.wait(_LOGIN_PRUNE_INTERVAL_SECONDS):
+            return
+
+
+def _start_login_cleanup(db_path: Path) -> None:
+    threading.Thread(target=_prune_login_data_daily, args=(db_path,), name="shareomat-login-cleanup",
+                     daemon=True).start()
+
+
 def _prepare_login(db_path, runtime) -> None:
     """No account yet (or a reset was requested): write a fresh one-time setup code to the log."""
     from shareomat.database.auth import issue_setup_code, request_login_reset
@@ -945,6 +968,7 @@ def _start_and_serve(shutdown: _ShutdownSequence) -> None:
         state.register_runtime(runtime)
         state.register_live_service(live_service)
         _prepare_login(db_path, runtime)
+        _start_login_cleanup(db_path)
         if sparkplug_host is not None:
             state.register_emsomat_online(lambda: sparkplug_host.emsomat_online)
         for warning in startup_warnings:

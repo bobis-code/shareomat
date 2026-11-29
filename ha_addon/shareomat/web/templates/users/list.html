@@ -83,6 +83,22 @@
 {% endfor %}
 
 <div class="card">
+  <h2>Anmeldung</h2>
+  <p>«Angemeldet bleiben»: {{ 'erlaubt' if remember_allowed else 'abgeschaltet' }} — höchstens {{ remember_days }} Tage
+    und {{ remember_idle_days }} Tage ohne Nutzung. Für einen Server, der aus dem Internet erreichbar ist, abschalten.</p>
+  <form method="post" action="{{ url_for('users', suffix='/remember') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="allowed" value="{{ '0' if remember_allowed else '1' }}">
+    {{ confirm('remember') }}
+    <button type="submit" class="btn-secondary">{{ 'Abschalten (meldet diese Geräte ab)' if remember_allowed else 'Erlauben' }}</button>
+  </form>
+  <p class="ts">Aufräumen täglich: beendete Sitzungen nach {{ keep_sessions_days }} Tagen, Anmeldeversuche nach
+    {{ keep_attempts_days }} Tagen. Das Änderungsprotokoll bleibt immer.
+    {% if last_prune %}Zuletzt: {{ last_prune[0].astimezone().strftime('%d.%m.%Y %H:%M') }}, {{ last_prune[1] }} Sitzung(en),
+    {{ last_prune[2] }} Versuch(e) gelöscht.{% else %}Noch nicht gelaufen.{% endif %}</p>
+</div>
+
+<div class="card">
   <h2>Neues Konto</h2>
   <form class="form-card" method="post" action="{{ url_for('users', suffix='/new') }}" autocomplete="off">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
