@@ -61,11 +61,16 @@ def log_event(db_path: Path, entity: str, entity_id, action: str, detail: str = 
 
 
 def list_events(db_path: Path, *, entity: str | None = None, entity_id=None, limit: int = 200) -> list[AuditEvent]:
-    """Newest first, optionally filtered to one entity."""
-    query = "SELECT * FROM audit_events"
+    """Newest first, optionally filtered to one entity: the events of the current LEG and of the installation.
+
+    Never those of another LEG: entity_id is often a participant code such as "P001", which every LEG may use.
+    """
+    from shareomat.database.community import current_community_row_id
+
+    query = "SELECT * FROM audit_events WHERE (community_id IS NULL OR community_id = ?)"
     params: list = []
     if entity is not None:
-        query += " WHERE entity = ?"
+        query += " AND entity = ?"
         params.append(entity)
         if entity_id is not None:
             query += " AND entity_id = ?"
@@ -73,7 +78,7 @@ def list_events(db_path: Path, *, entity: str | None = None, entity_id=None, lim
     query += " ORDER BY id DESC LIMIT ?"
     params.append(limit)
     with connect(db_path) as conn:
-        rows = conn.execute(query, params).fetchall()
+        rows = conn.execute(query, [current_community_row_id(conn), *params]).fetchall()
     return [
         AuditEvent(occurred_at=datetime.fromisoformat(r["occurred_at"]), entity=r["entity"], entity_id=r["entity_id"],
                    action=r["action"], detail=r["detail"], actor=r["actor"], id=r["id"])
