@@ -2,7 +2,7 @@
 
 ## Status
 
-Angenommen (30.11.2026). Umsetzung von Konzept 14.5 und TODO «Automatische Sicherung» (Schritt
+Angenommen (29.11.2026). Umsetzung von Konzept 14.5 und TODO «Automatische Sicherung» (Schritt
 P11, dritter Teil). Gebaut in 0.6.50.
 
 Verhältnis zu anderen ADRs:
@@ -20,7 +20,7 @@ Verhältnis zu anderen ADRs:
 
 ## Entscheidung
 
-Entscheide des Betreibers vom 30.11.2026:
+Entscheide des Betreibers vom 29.11.2026:
 
 1. **Aus nach dem Update.** Eingeschaltet wird sie auf **Einstellungen → Sicherung**. Das gilt
    sofort, ohne Neustart.

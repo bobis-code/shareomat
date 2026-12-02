@@ -2,7 +2,7 @@
 
 ## Status
 
-Angenommen (30.11.2026). Umsetzung von Konzept 14.1 (Schritt P11, letzter Teil). Kein neues
+Angenommen (29.11.2026). Umsetzung von Konzept 14.1 (Schritt P11, letzter Teil). Kein neues
 Add-on: betrifft nur den Betrieb mit Linux und Docker.
 
 Verhältnis zu anderen ADRs:

@@ -2,7 +2,7 @@
 
 ## Status
 
-Angenommen (30.11.2026). Erster Teil von Schritt P9 des Umbaus nach ADR-0012 (Konzept 11.4).
+Angenommen (29.11.2026). Erster Teil von Schritt P9 des Umbaus nach ADR-0012 (Konzept 11.4).
 Gebaut in 0.6.43.
 
 Verhältnis zu anderen ADRs:

@@ -2,7 +2,7 @@
 
 ## Status
 
-Angenommen (30.11.2026). Umsetzung von Konzept 15.3 (Schritt P11, zweiter Teil).
+Angenommen (29.11.2026). Umsetzung von Konzept 15.3 (Schritt P11, zweiter Teil).
 Gebaut in 0.6.48.
 
 Verhältnis zu anderen ADRs:

@@ -2,7 +2,7 @@
 
 ## Status
 
-Angenommen (30.11.2026). Zweiter Teil von Schritt P9 (Konzept 11.4, E17), erste Stufe. Gebaut in
+Angenommen (29.11.2026). Zweiter Teil von Schritt P9 (Konzept 11.4, E17), erste Stufe. Gebaut in
 0.6.44.
 
 Verhältnis zu anderen ADRs:

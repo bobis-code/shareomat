@@ -10,7 +10,7 @@ Part of:
     Shareomat — Swiss LEG/ZEV Settlement Engine
 
 Notes:
-    The operator's decisions of 30.11.2026: off until switched on, daily at
+    The operator's decisions of 29.11.2026: off until switched on, daily at
     02:00, 14 kept. Only automatic backups (shareomat-sicherung-auto-…) are
     ever deleted, the oldest first and only after a new one was written and
     checked; backups made by hand are never deleted. A backup is a copy:

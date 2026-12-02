@@ -2,7 +2,7 @@
 
 ## Status
 
-Angenommen (30.11.2026). Umsetzung von E13 und Konzept 14.3 (Schritt P11, erster Teil).
+Angenommen (29.11.2026). Umsetzung von E13 und Konzept 14.3 (Schritt P11, erster Teil).
 Gebaut in 0.6.46.
 
 Verhältnis zu anderen ADRs:

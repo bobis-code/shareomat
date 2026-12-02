@@ -2,7 +2,7 @@
 
 ## Status
 
-Angenommen (30.11.2026). Umsetzung von E10 und Konzept 14.4 (Schritt P10, Rest nach ADR-0020).
+Angenommen (29.11.2026). Umsetzung von E10 und Konzept 14.4 (Schritt P10, Rest nach ADR-0020).
 Gebaut in 0.6.45.
 
 Verhältnis zu anderen ADRs:

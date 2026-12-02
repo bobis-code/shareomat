@@ -2,7 +2,7 @@
 
 ## Status
 
-Angenommen (30.11.2026). Abschluss von Schritt P12 und Entscheid E14 des Umbaukonzepts. Die
+Angenommen (29.11.2026). Abschluss von Schritt P12 und Entscheid E14 des Umbaukonzepts. Die
 Beschleunigung der Abrechnung ist in 0.6.52 gebaut.
 
 Verhältnis zu anderen ADRs:
@@ -15,7 +15,7 @@ Verhältnis zu anderen ADRs:
 
 * E15 legt Zielwerte fest, unter anderem: Monatsvorschau für 1000 Teilnehmer unter 2 Minuten,
   Sicherung unter 5 Minuten, keine Vermischung bei mehreren LEGs.
-* Die Messung sollte auf dem HA-Host laufen. **Entscheid des Betreibers vom 30.11.2026: nur auf
+* Die Messung sollte auf dem HA-Host laufen. **Entscheid des Betreibers vom 29.11.2026: nur auf
   dem Entwicklungsrechner.** Der HA-Host ist nicht gemessen.
 
 ## Messung
@@ -73,7 +73,7 @@ Monatsrechnung nicht; die Abfragen greifen über Indizes):
    * Die Prüfung der Monatslieferung nimmt die Werte, die die Abrechnung schon gelesen hat.
    * Die Monatslieferung wird nur noch einmal gelesen, wenn Werte aus Tageslieferungen dabei sind.
 3. **Das Ziel «unter 2 Minuten für 1000 Teilnehmer» ist nicht erreicht.** Entscheid des
-   Betreibers vom 30.11.2026: So akzeptiert. 1000 Teilnehmer in einer LEG ist ein sehr hohes Ziel;
+   Betreibers vom 29.11.2026: So akzeptiert. 1000 Teilnehmer in einer LEG ist ein sehr hohes Ziel;
    die heutige LEG ist weit kleiner.
 4. **Späterer eigener Schritt:** Abrechnung Messpunkt für Messpunkt statt den ganzen Monat auf
    einmal im Speicher. Das ist ein Umbau des geldkritischen Kerns. Er braucht einen eigenen
