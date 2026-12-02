@@ -31,6 +31,8 @@ from shareomat.database.billing import (
     compute_billing_preview,
     get_billing_run,
     list_billing_runs,
+    overlap_text,
+    overlapping_released_runs,
     release_billing_run,
     save_draft,
 )
@@ -47,6 +49,12 @@ def _parse_period(ctx: RequestContext, source: dict[str, str]) -> tuple[date, da
     except ValueError:
         raise FormError("Bitte ein gültiges Start- und Enddatum angeben.")
     return period_start, period_end
+
+
+def _overlap(ctx: RequestContext, start: date, end: date, run_id: int | None = None) -> str:
+    """Why this period can't be released (again), or ""."""
+    runs = overlapping_released_runs(ctx.db_path, start, end, exclude_id=run_id)
+    return overlap_text(runs) if runs else ""
 
 
 def handle_get(ctx: RequestContext) -> str:
@@ -72,7 +80,8 @@ def handle_get(ctx: RequestContext) -> str:
                 "placeholders/coming_soon.html", ctx, "billing",
                 title="Ungültiger Zeitraum", description=str(exc),
             )
-        return render_page("billing/preview.html", ctx, "billing", preview=preview)
+        return render_page("billing/preview.html", ctx, "billing", preview=preview,
+                           overlap=_overlap(ctx, preview.period_start, preview.period_end))
 
     # /billing/<id>
     try:
@@ -86,7 +95,9 @@ def handle_get(ctx: RequestContext) -> str:
         return render_page("placeholders/coming_soon.html", ctx, "billing",
                             title="Abrechnung nicht gefunden", description="")
     from shareomat.database.invoicing import recipient_changes
-    return render_page("billing/detail.html", ctx, "billing", detail=detail,
+    run = detail.run
+    overlap = _overlap(ctx, run.period_start, run.period_end, run_id) if run.status != "cancelled" else ""
+    return render_page("billing/detail.html", ctx, "billing", detail=detail, overlap=overlap,
                        recipient_changes=recipient_changes(ctx.db_path, run_id) if detail.run.status == "draft" else [])
 
 

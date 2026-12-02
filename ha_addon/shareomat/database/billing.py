@@ -1195,6 +1195,14 @@ def save_draft(db_path: Path, preview: BillingPreview) -> BillingRun:
     return get_billing_run(db_path, run_id).run
 
 
+def _released_overlaps(conn: sqlite3.Connection, start: str, end: str, *, exclude_id: int | None) -> list[sqlite3.Row]:
+    """Released runs of the LEG that share at least one day with [start, end] (ISO dates, inclusive)."""
+    return conn.execute(
+        _RUN_SELECT + " WHERE billing_runs.community_id = ? AND billing_runs.status = ? AND billing_runs.id IS NOT ? "
+        "AND billing_periods.period_start <= ? AND billing_periods.period_end >= ? ORDER BY billing_runs.id",
+        (_leg(conn), BILLING_STATUS_RELEASED, exclude_id, end, start)).fetchall()
+
+
 def _metering_writer(db_path: Path) -> sqlite3.Connection:
     """metering.db reserved for writing, so no SDAT delivery can slip in between check and release."""
     from shareomat.database.metering import init_metering_db, metering_db_path
@@ -1230,7 +1238,8 @@ def release_billing_run(
     contradictory official values, unknown meters, clearing errors,
     unsupported storage) can never be released. Soft issues (substitute
     values, missing grid-operator confirmations) need a written reason,
-    stored on the run and in the audit log. With `runtime`, the period is
+    stored on the run and in the audit log. A run that shares a day with
+    another released run of the LEG is always refused (ADR-0030). With `runtime`, the period is
     recomputed first and the release refused if anything changed since the
     draft was saved.
 
@@ -1285,6 +1294,12 @@ def release_billing_run(
                 raise BillingWorkflowError(
                     f"Nur Entwürfe können freigegeben werden (aktueller Status: {row['status']})."
                 )
+            # A day is billed once (ADR-0030). Under the write lock, so two releases can't both pass.
+            overlaps = _released_overlaps(conn, date_to_str(draft.period_start), date_to_str(draft.period_end),
+                                          exclude_id=run_id)
+            if overlaps:
+                raise BillingWorkflowError("Freigabe nicht möglich — "
+                                           + overlap_text([_row_to_run(r) for r in overlaps]))
             hard_issues, soft_issues = _load_issues(row["quality_issues"])
             if hard_issues:
                 raise BillingWorkflowError(
@@ -1456,6 +1471,21 @@ def get_billing_run(db_path: Path, run_id: int) -> BillingRunDetail:
         for r in source_rows
     ]
     return BillingRunDetail(run=_row_to_run(row, prices), line_items=line_items, sources=sources)
+
+
+def overlapping_released_runs(db_path: Path, start: date, end: date, *, exclude_id: int | None = None) -> list[BillingRun]:
+    """Released runs of the LEG that already contain a day of [start, end] (ADR-0030)."""
+    with connect(db_path) as conn:
+        return [_row_to_run(r) for r in _released_overlaps(conn, date_to_str(start), date_to_str(end),
+                                                           exclude_id=exclude_id)]
+
+
+def overlap_text(runs: list[BillingRun]) -> str:
+    """Which released billings already contain these days, and the way out."""
+    named = ", ".join(f"Abrechnung {r.id} ({r.period_start.strftime('%d.%m.%Y')}–{r.period_end.strftime('%d.%m.%Y')}, "
+                      f"Version {r.version})" for r in runs)
+    return (f"Tage dieses Zeitraums sind schon freigegeben in: {named}. Ein Tag wird nur einmal verrechnet. Soll neu "
+            "abgerechnet werden, zuerst jene Abrechnung stornieren (vorher ihre Belege).")
 
 
 def list_meter_days(db_path: Path, run_id: int) -> list[MeterDay]:

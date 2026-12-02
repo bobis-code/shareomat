@@ -138,6 +138,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0029](ADR-0029-datenexport.md) —
   Datenexport einer LEG als Excel oder CSV: eingefrorene Werte einer freigegebenen Abrechnung, deren
   Viertelstunden genau aufgehen müssen, oder freier Zeitraum; eigenes Recht, Protokoll
+* [ADR-0030](ADR-0030-ein-tag-wird-nur-einmal-verrechnet.md) —
+  keine zweite Freigabe und keine Belege für Tage, die schon in einer freigegebenen Abrechnung der LEG
+  stecken; stornieren und neu berechnen bleibt der Korrekturweg
 
 ## Verbindlichkeit
 

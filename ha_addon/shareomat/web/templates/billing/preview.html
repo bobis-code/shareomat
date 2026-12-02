@@ -7,6 +7,11 @@
   <p class="ts" style="margin:0">Datenquelle:
     <strong>SDAT (EBL/Swisseldex) — offizielle Zuteilung des Netzbetreibers</strong></p>
 </div>
+{% if overlap %}
+<div class="card">
+  <div class="error-box" style="margin-top:0"><strong>Freigabe wird nicht möglich sein:</strong> {{ overlap }}</div>
+</div>
+{% endif %}
 {% if issues %}
 <div class="card">
   <div class="error-box" style="margin-top:0"><strong>Freigabe gesperrt — offene Prüfpunkte:</strong>

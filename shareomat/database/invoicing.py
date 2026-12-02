@@ -88,7 +88,12 @@ from shareomat.core.payments.swiss_qr import (
     split_street,
 )
 from shareomat.database.audit import log_event, record_event
-from shareomat.database.billing import get_billing_run, money_balance_problems
+from shareomat.database.billing import (
+    get_billing_run,
+    money_balance_problems,
+    overlap_text,
+    overlapping_released_runs,
+)
 from shareomat.database.community import get_community
 from shareomat.database.contract_versions import get_contract_version_for_date, list_contract_versions
 from shareomat.database.settings import get_setting, set_setting
@@ -534,6 +539,10 @@ def issue_problems(db_path: Path, run_id: int, *, today: date | None = None, inc
     problems: list[str] = []
     if run.status != BILLING_STATUS_RELEASED:
         problems.append("Nur freigegebene Abrechnungen können verrechnet werden.")
+    # Also here: runs released twice before 0.6.54 must not be invoiced twice (ADR-0030).
+    overlaps = overlapping_released_runs(db_path, run.period_start, run.period_end, exclude_id=run_id)
+    if overlaps:
+        problems.append(overlap_text(overlaps))
     if include_payment and any(i.net_amount_chf > 0 for i in detail.line_items):
         problems.extend(payment_problems(db_path))
     creditor = _creditor(db_path, today, run.period_start, run.period_end)

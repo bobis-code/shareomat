@@ -265,6 +265,13 @@ that run and must add up to them exactly, otherwise there is no export. A free p
 released. Installation admin and LEG-Verwaltung only, with the password again and an audit entry. The
 file lies in `/data/exports` and is deleted after an hour and at every start.
 
+**A day is billed once** (0.6.54, ADR-0030): days that are already in a released billing of the LEG can't
+be released again, and runs released twice before get no documents until one is cancelled. Cancelling
+the documents and the billing and computing again stays possible.
+
+The history of a participant shows only events of its own LEG (0.6.54). Before, two LEGs with the same
+participant code saw each other's entries.
+
 Each LEG has its own Swisseldex account (ADR-0018). The first LEG keeps the add-on options, its
 receive folder and its raw backup folder. A further LEG is set up under **System → Verbindungen**
 only, receives into `state/swisseldex-<key>`, backs up into `<subfolder>/<key>` on the same

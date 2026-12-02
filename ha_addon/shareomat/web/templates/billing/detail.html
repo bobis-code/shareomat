@@ -12,6 +12,12 @@
       Zeitraum neu berechnen.</div></div>
 </div>
 {% endif %}
+{% if overlap %}
+<div class="card">
+  <div class="error-box" style="margin-top:0"><strong>{{ 'Freigabe nicht möglich' if detail.run.status == 'draft' else 'Doppelt freigegeben — es lassen sich keine Belege erstellen' }}:</strong>
+    {{ overlap }}</div>
+</div>
+{% endif %}
 {% if issues %}
 <div class="card">
   <div class="error-box" style="margin-top:0"><strong>Freigabe gesperrt — offene Prüfpunkte:</strong>
@@ -56,7 +62,9 @@
   <div class="actions-row">
     <form method="post" action="{{ url_for('billing', suffix='/' + detail.run.id|string + '/release') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      {% if detail.run.hard_issues %}
+      {% if overlap %}
+      <span class="ts" style="color:#b91c1c">Freigabe nicht möglich (Zeitraum schon freigegeben).</span>
+      {% elif detail.run.hard_issues %}
       <span class="ts" style="color:#b91c1c">Freigabe nicht möglich (nicht übersteuerbare Fehler).</span>
       {% else %}
       {% if issues %}
