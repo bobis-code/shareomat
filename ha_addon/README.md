@@ -258,6 +258,13 @@ used the neutral 1.0 and are only approximate. Not used for billing; that is the
 The monthly billing preview and the release are faster for larger LEGs (0.6.52, ADR-0028): for 1000
 synthetic participants 224 to 351 s instead of 838 s on the development computer. The result is the same.
 
+**Data export** (0.6.53, ADR-0029): **Abrechnung → Datenexport** writes results per participant and
+metering point, daily values and quarter hours of one LEG as Excel or technical CSV, in a ZIP with a
+manifest. A released billing gives its frozen values; its quarter hours come only from the files of
+that run and must add up to them exactly, otherwise there is no export. A free period is marked as not
+released. Installation admin and LEG-Verwaltung only, with the password again and an audit entry. The
+file lies in `/data/exports` and is deleted after an hour and at every start.
+
 Each LEG has its own Swisseldex account (ADR-0018). The first LEG keeps the add-on options, its
 receive folder and its raw backup folder. A further LEG is set up under **System → Verbindungen**
 only, receives into `state/swisseldex-<key>`, backs up into `<subfolder>/<key>` on the same

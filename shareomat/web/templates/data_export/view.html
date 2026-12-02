@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Datenexport{% endblock %}
+{% block heading %}Datenexport{% endblock %}
+{% block head %}{% if job and job.state == running %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
+{% block content %}
+{% if job %}
+<div class="card">
+  <h2>Ihr Export</h2>
+  <p class="ts">{{ job.description }}</p>
+  {% if job.state == running %}
+  <p>Läuft … {% if job.steps_total %}{{ job.percent }} %{% endif %} Die Seite aktualisiert sich von selbst.</p>
+  {% elif job.state == done %}
+  <p><strong>Fertig.</strong> {{ '%.1f'|format(job.size / 1024) }} KB. Die Datei enthält Personendaten. Shareomat löscht
+    sie nach einer Stunde.</p>
+  <div class="actions-row">
+    <a class="btn" href="{{ url_for('data_export', suffix='/' + job.id + '/download') }}">Herunterladen</a>
+    <form method="post" action="{{ url_for('data_export', suffix='/' + job.id + '/delete') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% if needs_password_confirm %}
+      <div class="field">
+        <label for="export_delete_password">Ihr Shareomat-Passwort (zur Bestätigung)</label>
+        <input type="password" id="export_delete_password" name="confirm_password" autocomplete="current-password" required>
+      </div>
+      {% endif %}
+      <button type="submit" class="btn-secondary">Jetzt löschen</button>
+    </form>
+  </div>
+  {% else %}
+  <div class="notice-err">Kein Export erstellt: {{ job.message }}</div>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <p class="ts">Holt Messwerte und Ergebnisse dieser LEG heraus, damit sie sich unabhängig von Shareomat prüfen lassen.
+    Das Ergebnis ist eine ZIP-Datei mit einer Datei je Art und dem Inhaltsverzeichnis <span style="font-family:monospace">manifest.json</span>.</p>
+  <p class="ts">Eine <strong>freigegebene Abrechnung</strong> wird nicht neu gerechnet: Es kommen die eingefrorenen Werte. Die
+    Viertelstunden stammen nur aus den Dateien dieses Laufs und müssen die eingefrorenen Werte genau ergeben, sonst gibt
+    es keinen Export. Ein <strong>freier Zeitraum</strong> zeigt den heutigen Datenstand und ist in jeder Zeile als nicht
+    freigegeben gekennzeichnet.</p>
+</div>
+
+<form class="form-card" method="post" action="{{ url_for('data_export', suffix='/start') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="card">
+    <h2>Quelle</h2>
+    <div class="field">
+      <label for="export_source">Was exportieren?</label>
+      <select id="export_source" name="source">
+        {% for r in runs %}
+        <option value="run:{{ r.id }}" {{ 'selected' if chosen_run == r.id|string }}>Abrechnung {{ r.period_start.strftime('%d.%m.%Y') }}–{{ r.period_end.strftime('%d.%m.%Y') }}, Version {{ r.version }} ({{ 'freigegeben' if r.status == 'released' else 'storniert' }})</option>
+        {% endfor %}
+        <option value="period" {{ 'selected' if not runs }}>Freier Zeitraum (nicht freigegeben)</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="export_start">Von (nur freier Zeitraum)</label>
+      <input type="date" id="export_start" name="start" value="{{ default_start }}">
+    </div>
+    <div class="field">
+      <label for="export_end">Bis, einschliesslich (nur freier Zeitraum)</label>
+      <input type="date" id="export_end" name="end" value="{{ default_end }}">
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Inhalt</h2>
+    {% for key, label in kinds.items() %}
+    <div class="field checkbox-row">
+      <input type="checkbox" id="kind_{{ key }}" name="kind_{{ key }}" {{ 'checked' if loop.index <= 2 }}>
+      <label for="kind_{{ key }}" style="margin:0">{{ label }}</label>
+    </div>
+    {% endfor %}
+    <div class="field">
+      <label for="file_format">Format</label>
+      <select id="file_format" name="file_format">
+        {% for key, label in formats.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+      </select>
+      <div class="field-hint">Excel: höchstens 1'048'575 Zeilen je Datei. CSV technisch: UTF-8, Komma als Trennzeichen,
+        Punkt als Dezimalzeichen, Datum und Zeit nach ISO 8601.</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Auswahl</h2>
+    <p class="ts">Ohne Häkchen kommen alle.</p>
+    <details><summary>Teilnehmer</summary>
+      {% for p in participants %}
+      <div class="field checkbox-row">
+        <input type="checkbox" id="ep{{ loop.index }}" name="participant:{{ p.participant_id }}">
+        <label for="ep{{ loop.index }}" style="margin:0">{{ p.label }} <span class="ts">({{ p.participant_id }})</span></label>
+      </div>
+      {% endfor %}
+    </details>
+    <details style="margin-top:8px"><summary>Messpunkte</summary>
+      {% for m in meters %}
+      <div class="field checkbox-row">
+        <input type="checkbox" id="em{{ loop.index }}" name="meter:{{ m.meter_id }}">
+        <label for="em{{ loop.index }}" style="margin:0"><span style="font-family:monospace">{{ m.meter_id }}</span></label>
+      </div>
+      {% endfor %}
+    </details>
+    {% if needs_password_confirm %}
+    <div class="field" style="margin-top:12px">
+      <label for="export_password">Ihr Shareomat-Passwort (zur Bestätigung)</label>
+      <input type="password" id="export_password" name="confirm_password" autocomplete="current-password" required>
+    </div>
+    {% endif %}
+    <div class="actions-row"><button type="submit" {{ 'disabled' if job and job.state == running }}>Export starten</button></div>
+  </div>
+</form>
+{% endblock %}

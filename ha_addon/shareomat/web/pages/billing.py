@@ -16,7 +16,7 @@ Notes:
         GET  /new                    period picker
         GET  /preview?period_start=&period_end=   live (recomputed) preview
         POST /save                   recompute once more and persist as a draft
-        GET  /<id>                   saved, immutable run detail
+        GET  /<id>                   saved, immutable run detail (link to the data export)
         POST /<id>/release           draft -> released
         POST /<id>/cancel            draft|released -> cancelled
 """

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Übersicht{% endblock %} — Shareomat</title>
   <link rel="stylesheet" href="{{ url_for('static', suffix='/app.css') }}?v={{ asset_version }}">
+  {% block head %}{% endblock %}
 </head>
 <body{% if readonly_leg %} class="readonly-leg"{% endif %}>
   {% include "components/topbar.html" %}

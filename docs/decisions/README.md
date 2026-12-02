@@ -135,6 +135,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0028](ADR-0028-sqlite-bleibt-lastmessung.md) —
   SQLite bleibt; Lastmessung mit 1000 Teilnehmern (nur Entwicklungsrechner), Abrechnung 2,4- bis
   3,7-mal schneller, Ziel unter 2 Minuten verfehlt und so akzeptiert
+* [ADR-0029](ADR-0029-datenexport.md) —
+  Datenexport einer LEG als Excel oder CSV: eingefrorene Werte einer freigegebenen Abrechnung, deren
+  Viertelstunden genau aufgehen müssen, oder freier Zeitraum; eigenes Recht, Protokoll
 
 ## Verbindlichkeit
 

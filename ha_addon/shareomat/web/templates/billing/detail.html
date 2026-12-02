@@ -113,6 +113,13 @@
   </div>
 </div>
 
+{% if detail.run.released_at and may_export %}
+<div class="card">
+  <h2>Datenexport</h2>
+  <p class="ts">Die eingefrorenen Werte dieser Abrechnung und ihre Viertelstunden zum unabhängigen Prüfen.</p>
+  <a class="btn btn-secondary" href="{{ url_for('data_export') }}?run={{ detail.run.id }}">Daten dieser Abrechnung exportieren</a>
+</div>
+{% endif %}
 <div class="card">
   <h2>Quelldateien</h2>
   {% if detail.sources %}

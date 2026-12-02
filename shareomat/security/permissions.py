@@ -34,6 +34,7 @@ PERMISSIONS = {
     "meterdata.import": "Messdaten hochladen und verarbeiten",
     "masterdata.edit": "Gemeinschaft, Teilnehmer, Messpunkte, Tarife bearbeiten",
     "contract.manage": "Vertrag bearbeiten und veröffentlichen",
+    "data.export": "Daten exportieren",
     "system.configure": "System und Automatisierung einstellen",
     "backup.manage": "Sicherungen erstellen und herunterladen",
     "raw_backup.configure": "Rohdatensicherung (Netzwerkspeicher) einstellen",
@@ -52,7 +53,8 @@ _LEG_BILLING = frozenset({"view", "account.self", "billing.approve", "invoice.ma
                           "payout.record"})
 ROLES = {
     "admin": ("Administrator", frozenset(PERMISSIONS)),
-    "leg_admin": ("LEG-Verwaltung", _LEG_BILLING | {"masterdata.edit", "contract.manage", "meterdata.import"}),
+    "leg_admin": ("LEG-Verwaltung", _LEG_BILLING | {"masterdata.edit", "contract.manage", "meterdata.import",
+                                                     "data.export"}),
     "billing": ("Abrechnung", _LEG_BILLING),
     "read_only": ("Nur lesen", frozenset({"view", "account.self"})),
 }
@@ -81,6 +83,8 @@ def required_permission(method: str, route: str, segments: list[str]) -> str:
     """The permission an action needs. Unknown POST routes need the strongest one."""
     if route == "settings" and segments[:1] == ["backup"]:
         return "backup.manage"   # a backup holds all business data: never just "view"
+    if route == "data_export":
+        return "data.export"     # all values of the LEG in one file: a right of its own (E7), also to look and fetch
     if route == "legs" and method == "POST":
         return "legs.manage"            # a whole LEG: password again, audit log
     if route == "users" and method == "POST":

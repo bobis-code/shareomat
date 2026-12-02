@@ -853,6 +853,17 @@ def _start_auto_backup(db_path: Path, runtime, shutdown: _ShutdownSequence) -> N
     shutdown.add("automatic backup", lambda: thread.join(timeout=_drain_seconds_left()))
 
 
+def _remove_old_exports(db_path: Path) -> None:
+    """Data exports hold personal data and never outlive the program (ADR-0029)."""
+    from shareomat.core.export.job import cleanup_exports
+    try:
+        removed = cleanup_exports(db_path)
+        if removed:
+            logger.info("Removed %d data export file(s) left over from before", removed)
+    except OSError as exc:
+        logger.error("Old data export files could not be removed: %s", exc)
+
+
 def _prepare_login(db_path, runtime) -> None:
     """No account yet (or a reset was requested): write a fresh one-time setup code to the log."""
     from shareomat.database.auth import issue_setup_code, request_login_reset
@@ -1046,6 +1057,7 @@ def _start_and_serve(shutdown: _ShutdownSequence) -> None:
         state.register_live_service(live_service)
         _prepare_login(db_path, runtime)
         _start_login_cleanup(db_path)
+        _remove_old_exports(db_path)
         if sparkplug_host is not None:
             state.register_emsomat_online(lambda: sparkplug_host.emsomat_online)
         for warning in startup_warnings:

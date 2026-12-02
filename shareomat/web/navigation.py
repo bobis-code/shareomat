@@ -50,6 +50,7 @@ ROUTE_PATHS: dict[str, str] = {
     "analysis_values": "/analysis/values",
     "billing": "/billing",
     "invoices": "/invoices",
+    "data_export": "/data-export",
     "automation": "/automation",
     "live_energy": "/live-energy",
     "live_energy_sources": "/live-energy/sources",
@@ -124,6 +125,7 @@ NAV_GROUPS: tuple[NavGroup, ...] = (
         ("", (
             ("billing", "Abrechnungen"),
             ("invoices", "Rechnungen"),
+            ("data_export", "Datenexport"),
         )),
     )),
     NavGroup("documents", "Dokumente", "Dokumente", "folder", (
@@ -175,14 +177,15 @@ def is_leg_route(route_name: str) -> bool:
     return route_name not in INSTALLATION_ROUTES
 
 
-def nav_groups_for(installation_admin: bool) -> tuple[NavGroup, ...]:
+def nav_groups_for(installation_admin: bool, *, hidden: frozenset[str] = frozenset()) -> tuple[NavGroup, ...]:
     """The menu a user sees: without installation admin rights, the pages of the
-    whole installation are left out (they would only answer «Keine Berechtigung»)."""
+    whole installation are left out (they would only answer «Keine Berechtigung»),
+    and so are the `hidden` ones the user has no right for."""
     if installation_admin:
         return NAV_GROUPS
     groups = []
     for group in NAV_GROUPS:
-        sections = tuple((title, tuple(item for item in items if is_leg_route(item[0])))
+        sections = tuple((title, tuple(item for item in items if is_leg_route(item[0]) and item[0] not in hidden))
                          for title, items in group.sections)
         sections = tuple(section for section in sections if section[1])
         if sections:

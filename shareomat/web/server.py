@@ -52,6 +52,7 @@ from shareomat.web.pages import (
     community,
     connections,
     contract,
+    data_export,
     dashboard,
     legs as legs_page,
     users as users_page,
@@ -130,6 +131,7 @@ _PAGE_MODULES = {
     "analysis": analysis,
     "billing": billing,
     "invoices": invoices,
+    "data_export": data_export,
     "automation": automation,
     "live_energy": _load_live_energy_page(),
     "settings": settings_page,
@@ -339,6 +341,9 @@ class _Handler(BaseHTTPRequestHandler):
         if len(segments) == 3 and segments[0] == "settings" and segments[1] == "backup":
             self._serve_backup(segments[2], ingress_path)
             return
+        if len(segments) == 3 and segments[0] == "data-export" and segments[2] == "download":
+            self._serve_export(segments[1], ingress_path)
+            return
         if len(segments) == 3 and segments[0] == "connections" and segments[1] == "credentials":
             self._serve_credentials_file(segments[2], ingress_path)
             return
@@ -501,6 +506,7 @@ class _Handler(BaseHTTPRequestHandler):
         "secrets.change": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um Zugangsdaten zu ändern.",
         "legs.manage": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um LEGs anzulegen oder zu archivieren.",
         "users.manage": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um Benutzer oder Rechte zu ändern.",
+        "data.export": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um Daten zu exportieren.",
     }
 
     def _check_recent_auth(self, route: str, segments: list[str], form: dict) -> None:
@@ -540,6 +546,31 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         with info.path.open("rb") as handle:
+            shutil.copyfileobj(handle, self.wfile, length=1024 * 1024)
+
+    def _serve_export(self, job_id: str, ingress_path: str) -> None:
+        """Download a finished data export: only the user who made it, only in its LEG (ADR-0029)."""
+        from shareomat.database.audit import log_event
+
+        state = get_state()
+        job = data_export.downloadable(state.db_path, job_id) if state.db_path else None
+        try:
+            handle = job.path.open("rb") if job is not None else None
+        except OSError:
+            handle = None
+        if handle is None:
+            state.set_flash("Diesen Export gibt es nicht (mehr).", ok=False)
+            self._redirect(url_for(ingress_path, "data_export"))
+            return
+        with handle:
+            size = os.fstat(handle.fileno()).st_size
+            log_event(state.db_path, "export", job.id[:8], "downloaded", f"{job.description}; {size} Bytes")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f'attachment; filename="{job.download_name}"')
+            self.send_header("Content-Length", str(size))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
             shutil.copyfileobj(handle, self.wfile, length=1024 * 1024)
 
     def _serve_credentials_file(self, name: str, ingress_path: str) -> None:
