@@ -35,6 +35,7 @@ PERMISSIONS = {
     "masterdata.edit": "Gemeinschaft, Teilnehmer, Messpunkte, Tarife bearbeiten",
     "contract.manage": "Vertrag bearbeiten und veröffentlichen",
     "data.export": "Daten exportieren",
+    "automation.manage": "Automatik einstellen und ausführen",
     "system.configure": "System und Automatisierung einstellen",
     "backup.manage": "Sicherungen erstellen und herunterladen",
     "raw_backup.configure": "Rohdatensicherung (Netzwerkspeicher) einstellen",
@@ -54,7 +55,7 @@ _LEG_BILLING = frozenset({"view", "account.self", "billing.approve", "invoice.ma
 ROLES = {
     "admin": ("Administrator", frozenset(PERMISSIONS)),
     "leg_admin": ("LEG-Verwaltung", _LEG_BILLING | {"masterdata.edit", "contract.manage", "meterdata.import",
-                                                     "data.export"}),
+                                                     "data.export", "automation.manage"}),
     "billing": ("Abrechnung", _LEG_BILLING),
     "read_only": ("Nur lesen", frozenset({"view", "account.self"})),
 }
@@ -71,7 +72,7 @@ _POST_PERMISSIONS = {
     "checklist": "contract.manage",
     "email_templates": "masterdata.edit",
     "settings": "system.configure",
-    "automation": "system.configure",
+    "automation": "automation.manage",
     "external_data": "system.configure",
     "connections": "system.configure",
     "setup": "system.configure",
@@ -96,6 +97,8 @@ def required_permission(method: str, route: str, segments: list[str]) -> str:
         return "account.self" if route == "account" else "view"
     if route == "settings" and segments[:1] == ["raw_backup"]:
         return "raw_backup.configure"   # where the untouched originals go: password again, audit log
+    if route == "automation" and segments == ["stop"]:
+        return "billing.approve"        # stopping must be quick: no password, everybody who bills may do it
     if route == "external_data" and segments[:1] == ["entsoe_token"]:
         return "secrets.change"         # a secret: password again, audit log without the value
     if route == "invoices":

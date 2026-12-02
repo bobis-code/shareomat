@@ -19,8 +19,10 @@ Notes:
 from __future__ import annotations
 
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Iterator
 
 _local = threading.local()
 
@@ -59,6 +61,17 @@ def current_principal() -> Principal | None:
     return getattr(_local, "principal", None)
 
 
+@contextmanager
+def background_actor(name: str) -> Iterator[None]:
+    """What this thread does now is done by `name` (e.g. the automation), for the audit log."""
+    before = getattr(_local, "background", "")
+    _local.background = name
+    try:
+        yield
+    finally:
+        _local.background = before
+
+
 def current_actor() -> str:
     principal = current_principal()
-    return principal.actor if principal is not None else "system"
+    return principal.actor if principal is not None else getattr(_local, "background", "") or "system"

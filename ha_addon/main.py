@@ -853,6 +853,27 @@ def _start_auto_backup(db_path: Path, runtime, shutdown: _ShutdownSequence) -> N
     shutdown.add("automatic backup", lambda: thread.join(timeout=_drain_seconds_left()))
 
 
+_AUTOMATION_CHECK_SECONDS = 60
+
+
+def _automation_loop(db_path: Path, runtime) -> None:
+    """Look once a minute whether a switched-on step of the automation has something to do (ADR-0031)."""
+    from shareomat.automation_job import run_all
+
+    while not _SHUTDOWN.wait(_AUTOMATION_CHECK_SECONDS):
+        try:
+            run_all(db_path, runtime)
+        except Exception:
+            logger.exception("Automation check failed; it runs again in a minute")
+
+
+def _start_automation(db_path: Path, runtime, shutdown: _ShutdownSequence) -> None:
+    thread = threading.Thread(target=_automation_loop, args=(db_path, runtime), name="shareomat-automation", daemon=True)
+    thread.start()
+    # A step that is running gets the rest of the drain time (an e-mail is logged before and after).
+    shutdown.add("automation", lambda: thread.join(timeout=_drain_seconds_left()))
+
+
 def _remove_old_exports(db_path: Path) -> None:
     """Data exports hold personal data and never outlive the program (ADR-0029)."""
     from shareomat.core.export.job import cleanup_exports
@@ -1077,6 +1098,7 @@ def _start_and_serve(shutdown: _ShutdownSequence) -> None:
         return
 
     _start_auto_backup(db_path, runtime, shutdown)
+    _start_automation(db_path, runtime, shutdown)
     _check_configuration(runtime, db_path)
     get_web_state().update(status="ok")
     if mqtt_client is not None:

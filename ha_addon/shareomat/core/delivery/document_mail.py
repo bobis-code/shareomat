@@ -196,6 +196,23 @@ def sample_document_mail(db_path: Path, doc: BillingDocument, page_html: str, to
                         attachments=(Attachment(_attachment_name(doc, "document", None), pdf_renderer(page_html)),))
 
 
+def test_document_mail(db_path: Path, doc: BillingDocument, page_html: str, to: str,
+                       *, pdf_renderer: Callable[[str], bytes] = render_pdf) -> OutgoingMail:
+    """The e-mail of a real document, to a test address and marked as a test (automation, ADR-0031).
+
+    Nothing is logged as delivered: the document still has to be sent.
+    """
+    preview = _preview(db_path, doc.id, "document", None)
+    note = (f"TEST der Automatik – nicht zugestellt. Diese E-Mail ginge an {preview.to}. Der angehängte Beleg ist mit "
+            "TEST gestempelt und nicht zu bezahlen.\n\n")
+    try:
+        pdf = pdf_renderer(page_html)
+    except Exception as exc:
+        raise DocumentMailError(f"{preview.title}: {exc}") from None
+    return OutgoingMail(to=to, subject=TEST_SUBJECT_PREFIX + preview.subject, body=note + preview.body,
+                        attachments=(Attachment("TEST_" + preview.attachment_name, pdf),))
+
+
 def send_document_email(db_path: Path, smtp: SmtpConfig, document_id: int, item: str = "document",
                         reminder_id: int | None = None, *, page_html: PageRenderer, resend: bool = False,
                         pdf_renderer: Callable[[str], bytes] = render_pdf,

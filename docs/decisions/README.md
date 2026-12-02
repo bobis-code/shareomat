@@ -141,6 +141,10 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0030](ADR-0030-ein-tag-wird-nur-einmal-verrechnet.md) —
   keine zweite Freigabe und keine Belege für Tage, die schon in einer freigegebenen Abrechnung der LEG
   stecken; stornieren und neu berechnen bleibt der Korrekturweg
+* [ADR-0031](ADR-0031-automatik-je-leg.md) —
+  Automatik je LEG: ein unabhängiger Schalter pro Schritt (Entwurf, Belege, E-Mail aus/Test/echt),
+  Freigabe von Hand; hält sich bei Fehlern, Wiederherstellung und Kopien an; ersetzt ADR-0011 Punkt 3
+  für Rechnungen und Gutschriften
 
 ## Verbindlichkeit
 

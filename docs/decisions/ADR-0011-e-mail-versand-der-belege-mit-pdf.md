@@ -38,7 +38,7 @@ Muster-PDF scannen) im Einsatz.
    * Ein fehlerhafter Abschnitt verhindert den Start nicht, der Versand bleibt dann aus.
    * Vorgesehen ist ein eigenes Postfach der Gemeinschaft, bei Anbietern mit Zwei-Faktor-Anmeldung
      mit App-Passwort (Entscheid des Betreibers, 23.11.2026).
-3. **Gesendet wird nur auf Knopfdruck**, nach einer Vorschau mit Empfänger, Betreff, Text und
+3. *(Für Rechnungen und Gutschriften ersetzt durch ADR-0031, 02.12.2026.)* **Gesendet wird nur auf Knopfdruck**, nach einer Vorschau mit Empfänger, Betreff, Text und
    PDF und nach dem Häkchen «geprüft». Es gibt keinen automatischen Versand.
 4. **Umfang** (Entscheid des Betreibers, 23.11.2026): Rechnung, Gutschrift, Stornobeleg,
    Zahlungserinnerung/Mahnung und die Willkommens-E-Mail mit dem Vertragspaket

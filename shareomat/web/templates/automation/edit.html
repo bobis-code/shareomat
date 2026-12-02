@@ -1,31 +1,235 @@
 {% extends "base.html" %}
-{% block title %}Automatisierung{% endblock %}
-{% block heading %}Automatisierung{% endblock %}
+{% block title %}Automatik{% endblock %}
+{% block heading %}Automatik{% endblock %}
 {% block content %}
-<div class="card">
-  <h2>Abrechnung und Rechnungen</h2>
-  <p class="ts">Noch nicht verfügbar. Abrechnungen und Rechnungen werden von Hand erstellt, geprüft und
-    versendet (Abrechnungen → Rechnungen).</p>
-  <div class="field checkbox-row">
-    <input type="checkbox" id="auto_create_billing" disabled>
-    <label for="auto_create_billing" style="margin:0;opacity:.6">Abrechnungen automatisch erstellen — noch nicht verfügbar</label>
-  </div>
-  <div class="field checkbox-row">
-    <input type="checkbox" id="auto_create_invoices" disabled>
-    <label for="auto_create_invoices" style="margin:0;opacity:.6">Rechnungen automatisch erstellen — noch nicht verfügbar</label>
-  </div>
-  <div class="field checkbox-row">
-    <input type="checkbox" id="auto_send_invoices" disabled>
-    <label for="auto_send_invoices" style="margin:0;opacity:.6">Rechnungen automatisch versenden — noch nicht verfügbar</label>
-  </div>
+{% macro password(id) %}
+{% if needs_password_confirm %}
+<div class="field">
+  <label for="{{ id }}">Ihr Shareomat-Passwort (zur Bestätigung)</label>
+  <input type="password" id="{{ id }}" name="confirm_password" autocomplete="current-password" required>
 </div>
+{% endif %}
+{% endmacro %}
+{% macro always_password(id, text, always=true) %}
+<div class="field">
+  <label for="{{ id }}">{{ text }}</label>
+  <input type="password" id="{{ id }}" name="confirm_password" autocomplete="current-password"{{ ' required' if always or needs_password_confirm }}>
+</div>
+{% endmacro %}
+
+{% macro pill(on, text="") %}<span class="status-pill {{ 'status-pill-active' if on }}">{{ text or ('ein' if on else 'aus') }}</span>{% endmacro %}
+{% macro back(anchor) %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="return_to" value="automation">
+<input type="hidden" name="return_leg" value="{{ leg_key }}"><input type="hidden" name="return_anchor" value="{{ anchor }}">{% endmacro %}
+{% macro step_card(step, number) %}{% set result = results.get(step) %}
+<div class="card" id="{{ step }}">
+  <h2>{{ number }}. {{ step_labels[step] }}
+    {% if step == 'email' %}<span class="status-pill {{ 'status-pill-active' if settings.email != 'off' }}">{{ email_labels[settings.email] }}</span>
+    {% else %}<span class="status-pill {{ 'status-pill-active' if settings.is_on(step) }}">{{ 'ein' if settings.is_on(step) else 'aus' }}</span>{% endif %}</h2>
+  <p class="ts">{{ step_text[step] }}</p>
+
+  {% if step == 'email' %}
+  <form class="form-card" method="post" action="{{ url_for('automation', suffix='/email') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field">
+      <label for="email_mode">Stellung</label>
+      <select id="email_mode" name="mode">
+        {% for value, label in email_labels.items() %}<option value="{{ value }}" {{ 'selected' if settings.email == value }}>{{ label }}</option>{% endfor %}
+      </select>
+      <div class="field-hint">Test: [TEST] im Betreff, TEST-Stempel auf dem PDF, nichts gilt als zugestellt. Der QR-Teil im
+        Test-PDF ist der echte: nicht bezahlen.</div>
+    </div>
+    <div class="field">
+      <label for="test_address">Testadresse</label>
+      <input type="email" id="test_address" name="test_address" value="{{ settings.test_address }}" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="wait_hours">Wartezeit zwischen Erstellen und echtem Versand (Stunden)</label>
+      <input type="number" id="wait_hours" name="wait_hours" min="0" max="168" value="{{ settings.wait_hours }}">
+    </div>
+    {{ always_password('auto_email_password', 'Ihr Shareomat-Passwort (für «echt» immer nötig)', false) }}
+    <div class="actions-row"><button type="submit">Speichern</button></div>
+  </form>
+  {% else %}
+  <form class="form-card" method="post" action="{{ url_for('automation', suffix='/' ~ step) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="on" value="{{ '0' if settings.is_on(step) else '1' }}">
+    {{ password('auto_' ~ step ~ '_password') }}
+    <div class="actions-row"><button type="submit" class="{{ 'btn-muted' if settings.is_on(step) }}">{{ 'Ausschalten' if settings.is_on(step) else 'Einschalten' }}</button></div>
+  </form>
+  {% endif %}
+
+  <div class="actions-row" style="flex-wrap:wrap">
+    <a class="btn btn-muted" href="{{ url_for('automation') }}?probe={{ step }}#{{ step }}">Probelauf (tut nichts)</a>
+    <form method="post" action="{{ url_for('automation', suffix='/run/' ~ step) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% if step == 'email' and settings.email == 'real' %}{{ always_password('auto_run_email', 'Ihr Shareomat-Passwort (immer nötig)') }}
+      {% else %}{{ password('auto_run_' ~ step) }}{% endif %}
+      <button type="submit" class="btn-secondary">Jetzt einmal ausführen</button>
+    </form>
+    {% if step == 'email' and settings.email == 'test' %}
+    <form method="post" action="{{ url_for('automation', suffix='/test-again') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {{ password('auto_again') }}
+      <button type="submit" class="btn-secondary">Tests noch einmal senden</button>
+    </form>
+    {% endif %}
+  </div>
+
+  {% if tried and tried.step == step %}
+  <div class="info-box" style="margin-top:10px"><strong>Probelauf:</strong>
+    <ul style="margin:.3rem 0 0 1rem;padding:0">{% for m in tried.messages %}<li>{{ m }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  {% if result %}
+  <p class="ts" style="margin-top:10px">Zuletzt {{ result.at.astimezone(tz).strftime('%d.%m.%Y %H:%M') }}:
+    {{ state_labels.get(result.state, 'nichts zu tun') }}.</p>
+  <ul class="ts" style="margin:.3rem 0 0 1rem;padding:0">{% for m in result.messages %}<li>{{ m }}</li>{% endfor %}</ul>
+  {% else %}
+  <p class="ts" style="margin-top:10px">Seit dem Start von Shareomat noch nicht gelaufen.</p>
+  {% endif %}
+</div>
+{% endmacro %}
+
 <div class="card">
-  <h2>Was bereits automatisch läuft</h2>
+  {% if settings.stopped %}
+  <div class="notice-err" style="margin-bottom:10px"><strong>Angehalten:</strong> {{ settings.stopped }} Solange führt kein
+    Schritt etwas aus.</div>
+  <form class="form-card" method="post" action="{{ url_for('automation', suffix='/resume') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {{ always_password('auto_resume_password', 'Ihr Shareomat-Passwort (immer nötig)') }}
+    <div class="field-hint">Vorher prüfen, welche Belege schon versendet wurden. Nach einer Wiederherstellung oder auf einem
+      zweiten Rechner kennt Shareomat die seither versandten Belege nicht.</div>
+    <div class="actions-row"><button type="submit">Weiterlaufen lassen</button></div>
+  </form>
+  {% elif settings.any_on %}
+  <p><span class="status-pill status-pill-active">eingeschaltet</span> Shareomat schaut jede Minute nach.</p>
+  <form method="post" action="{{ url_for('automation', suffix='/stop') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn-danger">Alles anhalten</button>
+  </form>
+  {% else %}
+  <p><span class="status-pill">aus</span> Kein Schritt ist eingeschaltet.</p>
+  {% endif %}
+  <p class="ts" style="margin-top:10px">«Alles anhalten» betrifft die Schritte 2, 4 und 5. Jeder Schritt hat einen eigenen Schalter und arbeitet für sich. Die Freigabe einer
+    Abrechnung bleibt immer bei Ihnen. Shareomat erteilt nie einen Bankauftrag.</p>
+  <form class="form-card" method="post" action="{{ url_for('automation', suffix='/month') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field">
+      <label for="from_month">Ab Monat</label>
+      <input type="month" id="from_month" name="from_month" value="{{ default_month }}" required>
+      <div class="field-hint">Ältere Monate rührt die Automatik nie an.{% if not settings.from_month %} Noch nicht gespeichert;
+        dieser Monat gilt, sobald Sie den ersten Schritt einschalten oder ausführen.{% endif %}</div>
+    </div>
+    {{ password('auto_month_password') }}
+    <div class="actions-row"><button type="submit" class="btn-secondary">Monat speichern</button></div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Überblick</h2>
+  <p class="ts">Von oben nach unten: die Reihenfolge, in der ein Monat abläuft.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th></th><th>Schritt</th><th>Schalter</th><th>Stand</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><a href="#fetch">Messdaten abholen</a></td><td>{{ pill(swisseldex and swisseldex.on) }}</td>
+        <td class="ts">{{ 'zuletzt ' ~ swisseldex.last if swisseldex else 'kein Swisseldex-Zugang' }}</td></tr>
+      {% for step in steps[:1] %}<tr><td>2</td><td><a href="#{{ step }}">{{ step_labels[step] }}</a></td><td>{{ pill(settings.is_on(step)) }}</td>
+        <td class="ts">{{ state_labels.get(results[step].state, 'nichts zu tun') if results.get(step) else '–' }}</td></tr>{% endfor %}
+      <tr><td>3</td><td><a href="#release">Abrechnung freigeben</a></td><td class="ts">von Hand</td><td class="ts">–</td></tr>
+      <tr><td>4</td><td><a href="#invoices">{{ step_labels['invoices'] }}</a></td><td>{{ pill(settings.invoices) }}</td>
+        <td class="ts">{{ state_labels.get(results['invoices'].state, 'nichts zu tun') if results.get('invoices') else '–' }}</td></tr>
+      <tr><td>5</td><td><a href="#email">{{ step_labels['email'] }}</a></td><td>{{ pill(settings.email != 'off', {'off': 'aus', 'test': 'Test', 'real': 'echt'}[settings.email]) }}</td>
+        <td class="ts">{{ state_labels.get(results['email'].state, 'nichts zu tun') if results.get('email') else '–' }}</td></tr>
+      <tr><td>6</td><td><a href="#notify">Meldung bei Problemen</a></td><td>{{ pill(settings.notify) }}</td><td class="ts">{{ settings.notify_address or '–' }}</td></tr>
+      <tr><td>7</td><td><a href="#backup">Automatische Sicherung</a></td><td>{{ pill(backup.enabled) }}</td>
+        <td class="ts">{% if backup_last %}zuletzt {{ backup_last.at.astimezone(tz).strftime('%d.%m.%Y %H:%M') }}, {{ 'erstellt' if backup_last.ok else 'fehlgeschlagen' }}{% else %}–{% endif %}</td></tr>
+    </tbody>
+  </table></div>
+</div>
+
+<div class="card" id="fetch">
+  <h2>1. Messdaten automatisch abholen {{ pill(swisseldex and swisseldex.on) }}</h2>
+  <p class="ts">Holt die Lieferungen des Netzbetreibers aus dem Swisseldex-Postfach und importiert sie. Einzelheiten:
+    <a href="{{ url_for('external_data') }}#swisseldex">Externe Daten</a>.</p>
+  {% if not swisseldex %}<p class="ts">Für diese LEG ist kein Swisseldex-Zugang eingerichtet.</p>
+  {% elif may_system %}
+  <form class="form-card" method="post" action="{{ url_for('external_data', suffix='/swisseldex_schedule') }}">
+    {{ back('fetch') }}<input type="hidden" name="sx_leg" value="{{ leg_key }}">
+    {% if not swisseldex.on %}<input type="hidden" name="auto_sync" value="1">{% endif %}
+    <div class="field">
+      <label for="fetch_interval">Alle</label>
+      <select id="fetch_interval" name="interval_hours">
+        {% for h in swisseldex.choices %}<option value="{{ h }}" {{ 'selected' if h == swisseldex.interval }}>{{ h }} {{ 'Stunde' if h == 1 else 'Stunden' }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="actions-row"><button type="submit" class="{{ 'btn-muted' if swisseldex.on }}" {{ 'disabled' if not swisseldex.usable and not swisseldex.on }}>{{ 'Ausschalten' if swisseldex.on else 'Einschalten' }}</button></div>
+  </form>
+  {% else %}<p class="ts">Ändern kann das nur der Installations-Admin.</p>{% endif %}
+  {% if swisseldex %}<p class="ts">Letzter erfolgreicher Empfang: {{ swisseldex.last }}.</p>{% endif %}
+</div>
+
+{{ step_card('billing', 2) }}
+<div class="card" id="release">
+  <h2>3. Abrechnung freigeben <span class="status-pill">von Hand</span></h2>
+  <p class="ts">Bleibt bei Ihnen: Zahlen prüfen und freigeben. Dafür gibt es keinen Schalter.</p>
+  <a class="btn btn-muted" href="{{ url_for('billing') }}">Zu den Abrechnungen</a>
+</div>
+
+{{ step_card('invoices', 4) }}
+{{ step_card('email', 5) }}
+<div class="card" id="notify">
+  <h2>6. Meldung bei Problemen {{ pill(settings.notify) }}</h2>
+  <p class="ts">Eine E-Mail an Sie, wenn sich die Automatik wegen eines Problems selbst anhält. Einmal je Anhalten, nie an
+    Teilnehmer. Geht das Postfach selbst nicht, kommt auch diese Meldung nicht an; die Warnung steht trotzdem auf den Seiten.</p>
+  <form class="form-card" method="post" action="{{ url_for('automation', suffix='/notify') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="on" value="{{ '0' if settings.notify else '1' }}">
+    <div class="field">
+      <label for="notify_address">Ihre Adresse</label>
+      <input type="email" id="notify_address" name="notify_address" value="{{ settings.notify_address }}" autocomplete="off">
+    </div>
+    {{ password('auto_notify_password') }}
+    <div class="actions-row"><button type="submit" class="{{ 'btn-muted' if settings.notify }}">{{ 'Ausschalten' if settings.notify else 'Einschalten' }}</button></div>
+  </form>
+  {% if settings.notify %}
+  <form method="post" action="{{ url_for('automation', suffix='/notify-test') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {{ password('auto_notify_test') }}
+    <button type="submit" class="btn-secondary">Testmeldung senden</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="card" id="backup">
+  <h2>7. Automatische Sicherung {{ pill(backup.enabled) }}</h2>
+  <p class="ts">Gilt für die ganze Installation. Einzelheiten und Wiederherstellung: <a href="{{ url_for('settings') }}">Einstellungen</a>.</p>
+  {% if may_system %}
+  <form class="form-card" method="post" action="{{ url_for('settings', suffix='/backup/auto') }}">
+    {{ back('backup') }}
+    {% if not backup.enabled %}<input type="hidden" name="auto_backup_enabled" value="on">{% endif %}
+    <input type="hidden" name="auto_backup_hour" value="{{ backup.hour }}"><input type="hidden" name="auto_backup_keep" value="{{ backup.keep }}">
+    {{ password('auto_backup_switch_password') }}
+    <div class="actions-row"><button type="submit" class="{{ 'btn-muted' if backup.enabled }}">{{ 'Ausschalten' if backup.enabled else 'Einschalten' }}</button></div>
+    <div class="field-hint">Täglich ab {{ '%02d'|format(backup.hour) }}:00 Uhr, {{ backup.keep }} werden aufbewahrt.</div>
+  </form>
+  {% else %}<p class="ts">Ändern kann das nur der Installations-Admin.</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>Verlauf</h2>
+  {% if events %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Zeit</th><th>Was</th><th>Wer</th></tr></thead>
+    <tbody>{% for e in events %}<tr><td class="ts">{{ e.occurred_at.astimezone(tz).strftime('%d.%m.%Y %H:%M') }}</td>
+      <td>{{ e.detail }}</td><td class="ts">{{ 'Automatik' if e.actor == 'automation' else e.actor.split(':')[-1] }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="ts">Noch nichts.</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>Was sonst automatisch läuft</h2>
   <ul style="margin-left:18px">
-    <li>Messdaten des Netzbetreibers abholen und importieren:
-      <a href="{{ url_for('external_data') }}">Externe Daten → Swisseldex</a>.</li>
-    <li>Prognose und Preise an Emsomat: alle 15 Minuten und sobald Emsomat online kommt
-      (nur mit Sparkplug).</li>
+    <li>Prognose und Preise an Emsomat: alle 15 Minuten und sobald Emsomat online kommt (nur mit Sparkplug).</li>
+    <li>Mahnungen: Shareomat schlägt sie vor (Rechnungen → Mahnungen), versendet sie aber nie selbst.</li>
   </ul>
 </div>
 {% endblock %}

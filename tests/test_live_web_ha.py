@@ -124,9 +124,9 @@ EXPECTED_MENU = [
                           ("live_energy_diagnostics", "Diagnose")]),
     ]),
     ("billing", "Abrechnung", [("", [("billing", "Abrechnungen"), ("invoices", "Rechnungen"),
-                                          ("data_export", "Datenexport")])]),
+                                          ("automation", "Automatik"), ("data_export", "Datenexport")])]),
     ("documents", "Dokumente", [("", [("documents", "Meldungen & Mitteilungen"), ("email_templates", "E-Mail-Vorlagen")])]),
-    ("system", "System", [("", [("settings", "Einstellungen"), ("connections", "Verbindungen"), ("legs", "LEGs"), ("users", "Benutzer"), ("automation", "Automatisierung"),
+    ("system", "System", [("", [("settings", "Einstellungen"), ("connections", "Verbindungen"), ("legs", "LEGs"), ("users", "Benutzer"),
                                 ("external_data", "Externe Daten"), ("apps", "Apps & Integrationen")])]),
 ]
 

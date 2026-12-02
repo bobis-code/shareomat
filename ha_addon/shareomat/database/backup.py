@@ -301,12 +301,15 @@ def _refuse_if_in_use(db_path: Path) -> None:
 
 
 def _after_restore(db_path: Path, backup_name: str, manifest: dict) -> int:
-    """On the restored copy: end every login session and record the restore in the audit log."""
+    """On the restored copy: end every login session, stop every automation, record it in the audit log."""
+    from shareomat.database.automation import stop_all_after_restore
+
     conn = sqlite3.connect(db_path)
     try:
         with conn:
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             revoked = 0
+            stop_all_after_restore(conn)     # the restored state may not know what was sent since (ADR-0031)
             if "auth_sessions" in tables:
                 revoked = conn.execute("UPDATE auth_sessions SET revoked_at = ? WHERE revoked_at IS NULL",
                                        (now_iso(),)).rowcount

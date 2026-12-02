@@ -125,6 +125,7 @@ NAV_GROUPS: tuple[NavGroup, ...] = (
         ("", (
             ("billing", "Abrechnungen"),
             ("invoices", "Rechnungen"),
+            ("automation", "Automatik"),
             ("data_export", "Datenexport"),
         )),
     )),
@@ -140,7 +141,6 @@ NAV_GROUPS: tuple[NavGroup, ...] = (
             ("connections", "Verbindungen"),
             ("legs", "LEGs"),
             ("users", "Benutzer"),
-            ("automation", "Automatisierung"),
             ("external_data", "Externe Daten"),
             ("apps", "Apps & Integrationen"),
         )),

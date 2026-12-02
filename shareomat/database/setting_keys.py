@@ -69,6 +69,10 @@ _COMMUNITY_FIXED_KEYS = frozenset({
     *(f"connection.swisseldex.{n}" for n in _CONNECTION_FIELDS["swisseldex"]),
     # The e-mail sender of the LEG (E5): "" = the standard profile of the installation.
     "smtp_profile",
+    # The automation of the LEG (ADR-0031, shareomat.database.automation).
+    *(f"automation.{n}" for n in ("billing", "invoices", "email", "test_address", "from_month", "wait_hours",
+                                  "installation", "sequence", "stopped", "test_round", "notify", "notify_address",
+                                  "notified")),
 })
 
 # Settings of the CSV path, removed in 0.6.34 (ADR-0012 pt. 8): not taken over by the migration.

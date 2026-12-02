@@ -272,6 +272,15 @@ the documents and the billing and computing again stays possible.
 The history of a participant shows only events of its own LEG (0.6.54). Before, two LEGs with the same
 participant code saw each other's entries.
 
+**Automation per LEG** (0.6.55, ADR-0031): **Abrechnung → Automatik** has one independent switch per step,
+all off after the update: create the billing draft, create the documents after you released, send them by
+e-mail (off / test / real). Test sends everything to one address, marked [TEST], and nothing counts as
+delivered; real needs the password. Each step has a dry run and «Jetzt einmal ausführen». The release
+always stays by hand. It stops itself after a failed or unclear e-mail, an unexpected error, a restore or
+in a copied database, and goes on only with your password. No bank orders, no automatic reminders. The page
+is a control page in the order of a month, with the switches for fetching the metering data, for an e-mail
+to you when the automation stopped itself, and for the automatic backup.
+
 Each LEG has its own Swisseldex account (ADR-0018). The first LEG keeps the add-on options, its
 receive folder and its raw backup folder. A further LEG is set up under **System → Verbindungen**
 only, receives into `state/swisseldex-<key>`, backs up into `<subfolder>/<key>` on the same

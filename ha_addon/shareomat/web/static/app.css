@@ -192,7 +192,7 @@ td { padding: 6px 8px; border-bottom: 1px solid #f0f0f0; }
 form.form-card { max-width: 480px; }
 .field { margin-bottom: 14px; }
 .field label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
-.field input[type=text], .field input[type=email], .field input[type=number],
+.field input[type=text], .field input[type=email], .field input[type=number], .field input[type=password], .field input[type=month],
 .field input[type=date], .field select {
   width: 100%; padding: 8px 10px; border: 1px solid #ddd; border-radius: 4px; font-size: .9rem;
 }

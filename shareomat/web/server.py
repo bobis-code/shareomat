@@ -489,6 +489,10 @@ class _Handler(BaseHTTPRequestHandler):
             )
             redirect_to = None
 
+        if redirect_to is None and form.get("return_to") == "automation":
+            # Forms of the control page post to the existing pages and come back here (fixed target, own LEG key).
+            key = form.get("return_leg", "")
+            redirect_to = self._automation_address(ingress_path, key) + "#" + quote(form.get("return_anchor", ""), safe="")
         if redirect_to is None and form.get("return_to") == "checklist":
             # Forms on the checklist post to the existing pages and come back here.
             # Only this fixed target is accepted (no open redirect).
@@ -499,6 +503,15 @@ class _Handler(BaseHTTPRequestHandler):
             redirect_to = url_for(ingress_path, route)
         self._redirect(redirect_to)
 
+    def _automation_address(self, ingress_path: str, key: str) -> str:
+        """The control page of the LEG `key` if it exists, else of the current LEG."""
+        from shareomat.database.community import list_legs
+        db_path = get_state().db_path
+        legs = list_legs(db_path) if db_path is not None else []
+        if len(legs) > 1 and any(leg["key"] == key for leg in legs):
+            return f"{ingress_path}/leg/{key}/automation"
+        return url_for(ingress_path, "automation")
+
     _RECENT_AUTH_MESSAGES = {
         "payment_profile.change": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um das Bankkonto zu ändern.",
         "backup.manage": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben (Sicherungen enthalten alle Daten).",
@@ -506,6 +519,7 @@ class _Handler(BaseHTTPRequestHandler):
         "secrets.change": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um Zugangsdaten zu ändern.",
         "legs.manage": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um LEGs anzulegen oder zu archivieren.",
         "users.manage": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um Benutzer oder Rechte zu ändern.",
+        "automation.manage": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um die Automatik zu ändern.",
         "data.export": "Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um Daten zu exportieren.",
     }
 

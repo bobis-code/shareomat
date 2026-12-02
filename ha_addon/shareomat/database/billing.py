@@ -1053,11 +1053,24 @@ def _workflow_transaction(db_path: Path) -> Iterator[sqlite3.Connection]:
         raise
 
 
-def save_draft(db_path: Path, preview: BillingPreview) -> BillingRun:
-    """Persist a computed preview as a new draft BillingRun (a new version if the period already has runs)."""
+def save_draft(db_path: Path, preview: BillingPreview, *, unless: tuple[str, ...] = ()) -> BillingRun:
+    """Persist a computed preview as a new draft BillingRun (a new version if the period already has runs).
+
+    `unless`: refuse when a run with one of these statuses already shares a day (the automation never
+    creates a second draft); checked under the write lock.
+    """
     now = now_iso()
     with connect(db_path) as conn:
         with conn:
+            if unless:
+                conn.execute("BEGIN IMMEDIATE")
+                if conn.execute(
+                        _RUN_SELECT + f" WHERE billing_runs.community_id = ? AND billing_runs.status IN "
+                        f"({', '.join('?' * len(unless))}) AND billing_periods.period_start <= ? "
+                        "AND billing_periods.period_end >= ?",
+                        (_leg(conn), *unless, date_to_str(preview.period_end),
+                         date_to_str(preview.period_start))).fetchone() is not None:
+                    raise BillingWorkflowError("Für diese Tage gibt es schon eine Abrechnung.")
             community_row_id = ensure_community_row_id(conn)
             community_row = conn.execute(
                 "SELECT community_ref, name FROM communities WHERE id = ?", (community_row_id,),

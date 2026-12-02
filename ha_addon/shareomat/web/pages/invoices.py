@@ -122,6 +122,7 @@ _STATUS_FILTERS = {
 }
 _INTEGRITY_STAMP = "PRÜFSUMME STIMMT NICHT — der gespeicherte Beleg wurde verändert. Nicht verwenden."
 _MAX_MAILS_PER_REQUEST = 100
+_TEST_STAMP = "TEST DER AUTOMATIK – NICHT ZUGESTELLT, NICHT BEZAHLEN."
 _SAMPLE_STAMP = "MUSTER – KEINE RECHNUNG, NICHT BEZAHLEN. Test aus Shareomat für die fiktive Person Max Muster."
 
 
@@ -131,9 +132,9 @@ def render_document(template_name: str, context: dict) -> str:
 
 
 def printable_page(doc: BillingDocument, item: str = "document", reminder: DocumentReminder | None = None,
-                   *, for_pdf: bool = False) -> str:
+                   *, for_pdf: bool = False, test: bool = False) -> str:
     """The standalone page of one item (print view and PDF): frozen body, SHA-256 footer, warning stamps."""
-    stamp = "" if doc.integrity_ok else _INTEGRITY_STAMP
+    stamp = _TEST_STAMP if test else "" if doc.integrity_ok else _INTEGRITY_STAMP
     if item == "cancellation":
         title, body, sha256 = f"Stornobeleg {doc.cancel_number}", doc.cancel_snapshot_html, doc.cancel_sha256
     elif item == "reminder" and reminder is not None:
@@ -149,6 +150,11 @@ def printable_page(doc: BillingDocument, item: str = "document", reminder: Docum
 
 def _pdf_page(doc: BillingDocument, item: str, reminder: DocumentReminder | None) -> str:
     return printable_page(doc, item, reminder, for_pdf=True)
+
+
+def automation_test_page(doc: BillingDocument) -> str:
+    """The page for the test e-mail of the automation: the real document with a TEST stamp (ADR-0031)."""
+    return printable_page(doc, for_pdf=True, test=True)
 
 
 def _smtp() -> SmtpConfig:
