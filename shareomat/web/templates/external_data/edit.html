@@ -117,8 +117,9 @@
 
 <div class="card">
   <h2>BFE-Referenzmarktpreis (offiziell, Art. 15 EnFV)</h2>
-  <p class="ts">Für die endgültige Rückliefervergütung. Ein fehlgeschlagener Abruf überschreibt
-    nie die zuletzt erfolgreich geladenen Werte unten.</p>
+  <p class="ts"><strong>Nur zur Information.</strong> Shareomat rechnet mit den Preisen aus dem Vertrag; dieser Wert
+    fliesst in keine Abrechnung. Ein fehlgeschlagener Abruf überschreibt nie die zuletzt erfolgreich geladenen Werte
+    unten.</p>
   <form class="form-card" method="post" action="{{ url_for('external_data', suffix='/bfe') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="field">
@@ -151,8 +152,8 @@
 <div class="card" id="day-ahead">
   <h2>Day-Ahead-Preise (ENTSO-E)</h2>
   <p class="ts">Börsenpreise der Schweiz für heute und morgen, von ENTSO-E in EUR/MWh, umgerechnet in CHF/kWh mit
-    dem SNB-Monatskurs. Für Emsomat und zur Übersicht, <strong>nicht für die Abrechnung</strong>; dafür gilt der
-    BFE-Referenzmarktpreis oben. Ist Emsomat verbunden, holt Shareomat die Preise selbst; sonst hier abrufen.
+    dem SNB-Monatskurs. Für Emsomat und zur Übersicht, <strong>nicht für die Abrechnung</strong>: dafür gelten die
+    Preise aus dem Vertrag. Ist Emsomat verbunden, holt Shareomat die Preise selbst; sonst hier abrufen.
     {% if day_ahead.fetched_at %}Zuletzt abgerufen: {{ day_ahead.fetched_at }}.{% endif %}</p>
   <form class="form-card" method="post" action="{{ url_for('external_data', suffix='/day_ahead') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

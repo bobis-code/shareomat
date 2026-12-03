@@ -26,7 +26,8 @@ def test_without_prices_the_page_says_so_and_creates_nothing(server):
     admin = _setup_admin(server)
     html = admin.get("/external-data")[2]
     assert "Day-Ahead-Preise (ENTSO-E)" in html and "Noch keine Day-Ahead-Preise" in html
-    assert "nicht für die Abrechnung" in html
+    assert "nicht für die Abrechnung" in html and "Preise aus dem Vertrag" in html
+    assert "fliesst in keine Abrechnung" in html and "Rückliefervergütung" not in html    # the BFE card, too
     assert not coordinator_db_path(server["db"]).exists()
 
 

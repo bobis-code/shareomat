@@ -13,10 +13,8 @@ Part of:
 
 Notes:
     This forecast is for the dashboard and tariff-planning only — never
-    for final settlement. Use shareomat.database.reference_prices (BFE's
-    official quarterly value) for that. See
-    SHAREOMAT_UMBAU_STRUKTUR-style docs / conversation notes for the
-    rationale.
+    for billing, which uses the contract prices only. (The official BFE
+    values in shareomat.database.reference_prices are information, too.)
 
     Endpoints verified live on 2026-08-01:
       - SNB: https://data.snb.ch/api/cube/devkum (monthly EUR/CHF rate,

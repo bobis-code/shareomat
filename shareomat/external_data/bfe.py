@@ -4,9 +4,10 @@ File: shareomat/external_data/bfe.py
 
 Purpose:
     Fetch the official BFE (Bundesamt für Energie) quarterly/monthly PV
-    reference market price (Art. 15 EnFV) — the authoritative value for
-    final feed-in settlement, as opposed to the running, non-official
-    forecast in shareomat.external_data.market_forecast.
+    reference market price (Art. 15 EnFV), shown for information on
+    "Externe Daten". No billing uses it: Shareomat bills with the contract
+    prices only. Unlike the forecast in
+    shareomat.external_data.market_forecast it is an official value.
 
 Part of:
     Shareomat — Swiss LEG/ZEV Settlement Engine

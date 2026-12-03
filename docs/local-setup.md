@@ -342,6 +342,6 @@ Messpunktliste neu geöffnet werden.
 ## Nächste Schritte
 
 - Tests laufen lassen: `pip install -r requirements-dev.txt && pytest tests/`
-  (siehe Haupt-README, Abschnitt "Running tests").
+  (siehe Haupt-README, Abschnitt «Für Entwickler»).
 - Für den Betrieb als Home-Assistant-Add-on statt eigenem Container: siehe
-  Haupt-README, Abschnitt "Optional: run as a Home Assistant add-on".
+  Haupt-README, Abschnitt «Als Home-Assistant-Add-on».

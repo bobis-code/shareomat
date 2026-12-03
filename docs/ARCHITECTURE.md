@@ -4,7 +4,7 @@ Architekturdokumentation nach dem [arc42](https://arc42.de)-Schema (12
 Standardabschnitte). Ergänzt `AGENTS.md` (Regeln, *wie* gearbeitet wird)
 um die Frage, *was* Shareomat ist und *warum* es so gebaut ist.
 
-Stand: 2026-08-13. Bei grösseren architektonischen Änderungen
+Stand: 2026-12-03. Bei grösseren architektonischen Änderungen
 mitpflegen (siehe `AGENTS.md`, Grundregel 5).
 
 ---
@@ -13,11 +13,11 @@ mitpflegen (siehe `AGENTS.md`, Grundregel 5).
 
 ### Aufgabenstellung
 
-Shareomat ist eine Abrechnungs-Engine für Schweizer **LEG**- und
-**ZEV**-Gemeinschaften (siehe Glossar, §12): Messdaten des Netzbetreibers
-importieren, lokal geteilte Energie korrekt von Netzbezug trennen, daraus
-nachvollziehbare Abrechnungen erzeugen — mit möglichst wenig manuellem
-Aufwand für kleinere Gemeinschaften, ohne teure Spezialsoftware.
+Shareomat ist eine Abrechnungs-Engine für Schweizer **LEG** (siehe Glossar,
+§12): offizielle Messdaten des Netzbetreibers importieren, dessen Aufteilung in
+LEG-Energie und Netzbezug übernehmen, daraus nachvollziehbare Abrechnungen und
+Belege erzeugen — mit möglichst wenig manuellem Aufwand für kleinere
+Gemeinschaften, ohne teure Spezialsoftware. **ZEV** und vZEV sind geplant.
 
 ### Qualitätsziele (Top 5, priorisiert)
 
@@ -60,9 +60,8 @@ Aufwand für kleinere Gemeinschaften, ohne teure Spezialsoftware.
 * **Organisatorisch:** Solo-Projekt, in der Freizeit entwickelt (siehe
   README) — Entscheidungen müssen auch nach Wochen ohne Kontext
   nachvollziehbar sein (→ `AGENTS.md`, Code-Stil).
-  Der Standalone-Betrieb ohne Home Assistant ist ein real existierender,
-  aber **noch nicht live verifizierter** Code-Pfad (README, Abschnitt
-  "Standalone").
+  Der eigenständige Betrieb ohne Home Assistant ist umgesetzt, aber **noch
+  nicht vollständig durchgespielt** (README, «Stand der Entwicklung»).
 * **Regulatorisch:** Schweizer Energierecht (StromVG/StromVV) definiert
   LEG/ZEV, HT/NT-Konzepte, Verteilnetzbetreiber-Pflichten. Shareomat bildet
   das ab, erfindet aber keine eigenen Interpretationen davon, wo eine
@@ -101,15 +100,15 @@ Zusätzlich, auf Abruf statt automatisch (Seite "Externe Daten"):
 
 ```text
 Shareomat ──► ElCom (LINDAS SPARQL)   Tarifvergleich pro Gemeinde
-Shareomat ──► BFE (opendata.swiss)    amtlicher PV-Referenzmarktpreis (fliesst in die Abrechnung)
+Shareomat ──► BFE (opendata.swiss)    amtlicher PV-Referenzmarktpreis (nur Anzeige, nicht Abrechnung)
 Shareomat ──► SNB (data.snb.ch)       EUR/CHF-Wechselkurs
 Shareomat ──► ENTSO-E                 Day-Ahead-Preise (Prognose/Dashboard, nicht Abrechnung)
 Shareomat ──► EBL (geplant, blockiert) LEG-Service-Tarife / SDAT-CH-Messdaten
 ```
 
-Von diesen ist nur der **BFE**-Wert tatsächlich abrechnungsrelevant; die
-anderen sind Vergleichs- bzw. Prognosedaten (siehe README, "External data
-sources").
+Keiner dieser Werte fliesst in die Abrechnung: Sie rechnet nur mit den Preisen
+aus dem Vertrag. Es sind Vergleichs- bzw. Prognosedaten (siehe README, "External
+data sources").
 
 ### Technischer Kontext
 
@@ -258,7 +257,7 @@ models/                     Domänen-Dataclasses
   billing_workflow.py           BillingRun / BillingPreview / BillingSourceFile
   external_data.py              DataImportRecord
 
-web/                         Admin-Weboberfläche
+web/                         Admin-Weboberfläche (hinter HA Ingress oder eigenständig)
   server.py                     HTTP-Server, Routing, Upload/Download, CSRF
   state.py                      Geteilter Engine-/Web-Zustand
   navigation.py                 Sidebar-Struktur + URL-Generierung (Ingress-fest)
@@ -266,8 +265,21 @@ web/                         Admin-Weboberfläche
   templates/                    Jinja2-Templates
 ```
 
-Vollständige, laufend aktuelle Liste siehe README, Abschnitt "Project
-layout".
+Ausserdem, seit dem Architekturumbau (ADR-0012 bis ADR-0031):
+
+```text
+core/export/                 Datenexport als Excel oder CSV (ADR-0029)
+core/payments/               Schweizer QR-Rechnung
+security/                    Passwörter (Argon2id), Rechte und Rollen je LEG (ADR-0017, ADR-0020)
+leg_context.py               Welche LEG eine Anfrage oder Aufgabe betrifft (ADR-0017)
+database/auth.py / audit.py  Benutzer, Sitzungen, Änderungsprotokoll
+database/invoicing.py        Belege, Zahlungen, Auszahlungen, Mahnungen, Storno
+database/automation.py       Automatik je LEG, ausgeführt von automation_job.py (ADR-0031)
+database/auto_backup.py      Automatische Sicherung, ausgeführt von backup_job.py (ADR-0026)
+restore.py                   Sicherung wiederherstellen (ADR-0025)
+secret_store.py / credentials_file.py
+                             Zugangsdaten, nie in der Datenbank (ADR-0012)
+```
 
 ### Seiten der Web-Oberfläche
 
@@ -279,13 +291,13 @@ Start              — Übersicht
 LEG-Verwaltung     — Checkliste, Gemeinschaft, Teilnehmer, Messpunkte, Vertrag, Tarife
 Energie & Analyse  — Messdaten · Analyse: Summen & Auswertung, Messwerte
                      · Live-Energie: Übersicht, Messquellen, Diagnose (ADR-0007)
-Abrechnung         — Abrechnungen, Rechnungen
-Dokumente          — EBL-Meldungen, E-Mail-Vorlagen
-System             — Einstellungen, Automatisierung, Externe Daten, Apps & Integrationen
+Abrechnung         — Abrechnungen, Rechnungen, Automatik, Datenexport
+Dokumente          — Meldungen & Mitteilungen, E-Mail-Vorlagen
+System             — Einstellungen, Verbindungen, LEGs, Benutzer, Externe Daten,
+                     Apps & Integrationen
 ```
 
-«Automatisierung» zeigt die drei Schalter (Abrechnungen, Rechnungen erstellen, versenden)
-ausgegraut als «noch nicht verfügbar» (E8 in ADR-0012). «Berichte», «Analyse → Übersicht»,
+«Automatik» ist die Kontrollseite mit einem Schalter je Schritt (ADR-0031). «Berichte», «Analyse → Übersicht»,
 Upload und «Jetzt ausführen» gehörten zum CSV-Weg und sind seit 0.6.34 entfernt.
 
 "Apps & Integrationen" (`web/pages/apps.py`) zeigt Emsomat an: installiert
@@ -303,8 +315,9 @@ wird Emsomat weiter über HACS, die Geräte verwaltet Emsomat selbst.
 
 Bis 0.6.33 gab es einen automatischen Abrechnungslauf über CSV-Dateien aus der
 Inbox (Start, Cron, Datei-Watcher, E-Mail-/Share-Import, MQTT `run_once`,
-«Jetzt ausführen»). Er ist mit ADR-0012 entfernt; im Hintergrund wird nichts
-mehr abgerechnet.
+«Jetzt ausführen»). Er ist mit ADR-0012 entfernt. Im Hintergrund arbeitet nur
+noch die Automatik, wenn sie eingeschaltet ist (ADR-0031); die Freigabe bleibt
+von Hand.
 
 ```text
 1. Swisseldex-Empfänger holt neue Dateien (Zeitplan unter «Externe Daten»
@@ -313,7 +326,8 @@ mehr abgerechnet.
    E66/E31-Zeitreihen ablegen — eine Datei ganz oder gar nicht
 3. Betrifft die neue Lieferung einen freigegebenen Zeitraum: nur ein Hinweis
    auf der Übersicht, der Lauf bleibt unverändert (ADR-0001)
-4. Abrechnung von Hand unter «Abrechnungen» (Szenario unten)
+4. Abrechnung unter «Abrechnungen» (Szenario unten), auf Wunsch erstellt die
+   Automatik den Entwurf
 ```
 
 ### Szenario: Prognose und Preise an Emsomat (seit 0.6.33)
@@ -382,20 +396,20 @@ verweigert.
 
 ## 7. Verteilungssicht
 
-### Variante A — Home-Assistant-Add-on (primär getestet)
+### Variante A — Home-Assistant-Add-on (im Einsatz)
 
 ```text
 Home Assistant Host
   └── Docker-Container (aus ha_addon/, Multi-Arch-Image)
         ├── main.py (Python-Prozess)
-        ├── data/ (Volume: state, shareomat.db, live.db, coordinator.db)
+        ├── data/ (Volume: state, shareomat.db, metering.db, live.db, coordinator.db)
         └── Web-UI erreichbar über HA Ingress (Pfad-Präfix aus X-Ingress-Path)
   MQTT-Broker (z. B. Home Assistant Mosquitto Add-on) ── optional
 ```
 
-`ha_addon/` ist **keine separate Codebasis** — ein Git-Pre-Commit-Hook hält
-es als Sync-Kopie von `shareomat/` + `main.py` aktuell (Docker-Build-Kontext
-für Home Assistant). Verifizieren: `python tools/prepare_addon.py --check`.
+`ha_addon/` ist **keine separate Codebasis**, sondern eine abgeglichene Kopie von
+`shareomat/` + `main.py` (Docker-Build-Kontext für Home Assistant). Vor dem Commit
+abgleichen mit `python tools/prepare_addon.py`, prüfen mit `--check`.
 
 Die HA Entity Bridge ist ein eigenständiges System. Sie übernimmt ausgewählte
 Entities aus HA Main und verwaltet ihre Topics, Profile und ACL-Vorlagen selbst:
@@ -417,8 +431,8 @@ Beliebiger Host
 
 Gleicher Kern-Code wie Variante A — der einzige Unterschied ist das Fehlen
 des `X-Ingress-Path`-Headers, was `navigation.py:url_for()` auf den
-Kein-Präfix-Zweig umschalten lässt. Laut README noch nicht live
-end-to-end verifiziert (siehe §11).
+Kein-Präfix-Zweig umschalten lässt. Noch nicht vollständig durchgespielt
+(siehe §11). Als Linux-Dienst: ADR-0027.
 
 ---
 
@@ -487,6 +501,7 @@ Konsequenzen. Aktuell:
 * ADR-0014 — Schema 19: Zuordnung mit Zeitraum, Preis nur aus dem Vertrag, selbstprüfende Migration.
 * ADR-0015 — metering.db, Freigabesperre mit Revisionszählern, Sicherung beider Dateien.
 * ADR-0016 — Verbindungen in der Weboberfläche, «Zugangsdaten sichern».
+* ADR-0017 bis ADR-0031: siehe Liste in `docs/decisions/README.md`.
 
 Angenommene ADRs sind dauerhafte Leitplanken für künftige Änderungen, nicht
 nur historische Notizen — siehe `docs/decisions/README.md`, "Verbindlichkeit".
@@ -506,7 +521,7 @@ Korrektheit
 Nachvollziehbarkeit
   ├── Audit-Trail externer Abrufe (data_imports)
   ├── Lieferungen pro Abrechnungslauf referenziert (billing_sources)
-  └── Geplant: Raw-Archiv für SDAT-Importe (docs/sdat_leg_import.md §16)
+  └── Originale der SDAT-Lieferungen unverändert aufbewahrt (ADR-0010)
 
 Robustheit
   ├── Degradation statt Absturz (_serve_degraded, IncompleteConfigError)
@@ -522,28 +537,21 @@ Portabilität
 ## 11. Risiken und technische Schulden
 
 Laufend gepflegt in `TODO.md` (nicht in Git, lokal) — hier die
-architektur-relevanten Punkte, Stand 2026-08-13:
+architektur-relevanten Punkte, Stand 2026-12-03:
 
-* **Standalone-Betrieb** ist ein real existierender, aber **noch nicht
-  live verifizierter** Code-Pfad (kein Ingress-Präfix-Zweig getestet).
-* **HA-Add-on-Docker-Build** bisher nur über Datei-Sync-Check verifiziert,
-  kein echter Container-Start getestet.
-* **Kein Browser-Klicktest** der Weboberfläche — bisher nur `pytest` +
-  direkte Handler-Aufrufe.
-* **SDAT-CH-2025-Import** (`core/pipeline/raw/sdat_ch.py`) ist ein Gerüst
-  ohne funktionierendes Parsing — blockiert auf offizielle VSE-XSDs (siehe
-  `docs/sdat_leg_import.md` §32).
-* **EBL-Anbindung** (LEG-Service-Tarife, Folgetag-Preise) blockiert extern
-  auf eine BFE-Entscheidung, nicht auf Shareomat-Code.
-* **ENTSO-E** strukturell fertig, aber ungetestet ohne echten API-Token.
+* **Eigenständiger Betrieb** (Docker, nativ, Linux-Dienst) ist umgesetzt, aber
+  **noch nicht vollständig durchgespielt**.
+* **Keine automatischen Browser-Tests** der Weboberfläche: `pytest` prüft die
+  Seiten über echte HTTP-Anfragen, bedient wird sie von Hand.
+* **Erste Monatslieferung** des Netzbetreibers: Die Erkennung ist eine Annahme, bis
+  die erste echte vorliegt (Needs verification, ADR-0031).
+* **EBL-Tarife** über den LEG-Service (`external_data/ebl.py`) sind ein Platzhalter,
+  der einen klaren Fehler wirft.
 * **`supplier_tariffs`-Tabelle** existiert im Schema, wird von nichts
   befüllt (wartet auf EBL) und hat keine eigene Verwaltungsseite.
 * **Live-Energie** ist mit automatischen Tests geprüft. Realtests mit Broker,
   Home Assistant, WAN und Add-on sowie die Audit-Befunde AUD-02, AUD-03, AUD-04
   und AUD-07 sind offen (`docs/Live-Energie-Arbeitsliste.md`).
-* **Tarifwechsel mitten in einer Abrechnungsperiode** wird nicht anteilig
-  aufgeteilt — der zu `period_start` gültige Tarif gilt für die ganze
-  Periode (bewusste Vereinfachung, siehe `TODO.md`).
 
 ---
 
@@ -568,4 +576,4 @@ architektur-relevanten Punkte, Stand 2026-08-13:
 | **Mitteilung / Zustimmung** | Mitteilung = Teilnehmer wurde über eine Vertragsversion informiert; Zustimmung = ausdrückliches Einverständnis, nur nötig bei Versionen «mit Zustimmung aller». Eine Mitteilung ist nie eine Zustimmung |
 | **E-Mail-Vorlage** | VERWALTUNG → E-Mail-Vorlagen: Betreff und Text einer E-Mail an Teilnehmer, nur Text mit festen {platzhaltern} (kein Template-Code). Der Versand auf Knopfdruck (`core.delivery`, ADR-0011) füllt sie mit `core.email_templates.fill_template` |
 | **Checkliste** | VERWALTUNG → Checkliste: zeigt pro Teilnehmer, was erledigt ist, was fehlt und worauf gewartet wird; speichert selbst nichts |
-| **Vertrag** | Der öffentliche LEG-Mustervertrag inkl. Preisen — Quelle der Wahrheit für Tarife, nicht die Tarife-Seite (die ist nur Fallback) |
+| **Vertrag** | Der öffentliche LEG-Mustervertrag inkl. Preisen — Quelle der Wahrheit für Tarife, nicht die Tarife-Seite (dort stehen nur Vergleichsprodukte) |

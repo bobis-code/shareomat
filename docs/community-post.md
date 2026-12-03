@@ -1,4 +1,4 @@
-# Shareomat + Emsomat — offenes Abrechnungs- und Steuerungs-Duo für Schweizer LEG/ZEV-Gemeinschaften
+# Shareomat + Emsomat — Abrechnung und Steuerung für Schweizer LEG-Gemeinschaften
 
 Hallo zusammen
 
@@ -6,23 +6,24 @@ Ich möchte zwei Projekte vorstellen, an denen ich seit einiger Zeit arbeite und
 
 ## Shareomat
 
-Shareomat ist ein Home-Assistant-Add-on zur Verwaltung und Abrechnung von Schweizer LEG- und ZEV-Gemeinschaften. Entstanden ist das Projekt, weil ich keine wirklich schlanke Lösung gefunden habe, die zu meinem Anwendungsfall passt.
+Shareomat ist eine Software zur Verwaltung und Abrechnung von Schweizer LEG (ZEV und vZEV sind geplant). Sie läuft als Home-Assistant-Add-on oder eigenständig mit Docker und eigener Weboberfläche und wird zurzeit mit einer echten LEG erprobt. Entstanden ist das Projekt, weil ich keine wirklich schlanke Lösung gefunden habe, die zu meinem Anwendungsfall passt.
 
 Der Fokus liegt auf dem Wesentlichen:
 
-- Messdaten des Netzbetreibers einlesen (CSV, S-DAT, EBL-Excel) — per Upload oder wahlweise automatisch via Ordnerüberwachung bzw. E-Mail-Postfach
-- Verbrauch zwischen lokal geteilter Energie und Netzbezug aufteilen
-- nachvollziehbare und versionierte Abrechnungen erzeugen
-- amtliche Referenzdaten automatisch abrufen: ElCom-Netztarife pro Gemeinde, den offiziellen BFE-Referenzmarktpreis, SNB-Wechselkurse sowie optional ENTSO-E-Day-Ahead-Preise als Prognosegrundlage — kein manuelles Nachschlagen mehr nötig
-- Gemeinschaft, Teilnehmer, Messpunkte und Tarife über eine eigene Weboberfläche verwalten
-- standalone oder als Home-Assistant-Add-on über Ingress betreiben
+- offizielle SDAT-Messdaten des Netzbetreibers über den Swisseldex Datahub automatisch abholen, prüfen und aufbewahren
+- die Aufteilung des Netzbetreibers zwischen LEG-Energie und Netzbezug übernehmen
+- nachvollziehbare Monatsabrechnungen erstellen, prüfen und freigeben
+- Rechnungen und Gutschriften mit Schweizer QR-Zahlteil, Versand per E-Mail oder Papier, Zahlungen und Mahnungen
+- Gemeinschaft, Teilnehmer, Messpunkte und Verträge über eine eigene Weboberfläche verwalten, auch für mehrere LEG
+- Benutzer mit Rollen, Sicherung und Wiederherstellung, Datenexport, Automatik mit einem Schalter je Schritt
+- amtliche Referenzdaten zur Information abrufen: ElCom-Tarife, BFE-Referenzmarktpreis, SNB-Wechselkurse und optional ENTSO-E-Day-Ahead-Preise
 - LEG-Verträge und Beitrittserklärungen verwalten
 
 Neu hinzugekommen ist eine eigene Vertragsverwaltung: Der LEG-Gesellschaftsvertrag wird aus den hinterlegten Daten und Vertragsparametern erzeugt und versioniert. Grundlage für die Struktur ist unter anderem der Mustervertrag von lokalerstrom.ch.
 
 Preis- und Vertragsänderungen werden dabei nicht einfach rückwirkend überschrieben: Vertragsversionen, Gültigkeitszeiträume und die vereinbarten Ankündigungsfristen werden berücksichtigt. Neue Teilnehmer erhalten eine separate Beitrittserklärung zum jeweils gültigen Gesellschaftsvertrag.
 
-Shareomat stellt ausserdem Preise, LEG-/Netzhistorie und Verbrauchsprognosen über MQTT bereit. Darüber kann Emsomat die Informationen optional verwenden.
+Shareomat stellt ausserdem LEG-Preise und eine Verbrauchsprognose über MQTT bereit. Darüber kann Emsomat die Informationen optional verwenden.
 
 GitHub: github.com/bobis-code/shareomat
 
@@ -56,7 +57,7 @@ Emsomat verändert diese Abrechnung nicht. Es versucht vielmehr, Verbraucher im 
 
 Die Verbindung erfolgt über MQTT.
 
-Shareomat kann unter anderem LEG-Preisinformationen, aktuelle Netz-/Lokaldaten und eine 15-Minuten-Verbrauchsprognose für die Gemeinschaft veröffentlichen. Emsomat kann diese Daten als zusätzlichen Kontext für seine eigene Berechnung verwenden.
+Shareomat kann LEG-Preise und eine 15-Minuten-Verbrauchsprognose für die Gemeinschaft veröffentlichen. Emsomat kann diese Daten als zusätzlichen Kontext für seine eigene Berechnung verwenden.
 
 Dabei bleibt Emsomat unabhängig: Fehlen Shareomat-Daten oder sind sie veraltet, arbeitet Emsomat mit seiner lokalen Logik weiter.
 
@@ -68,7 +69,7 @@ GitHub: github.com/bobis-code/Emsomat
 
 ---
 
-Beide Projekte befinden sich noch in Beta/Early Access und werden von mir nebenbei weiterentwickelt.
+Beide Projekte befinden sich in der Beta-Phase und werden von mir nebenbei weiterentwickelt. Shareomat steht zurzeit unter einer Closed-Beta-Lizenz.
 
 Feedback und Tester sind sehr willkommen – besonders von Leuten mit PV-Anlage, Batteriespeicher und/oder einer bestehenden oder geplanten LEG/ZEV.
 

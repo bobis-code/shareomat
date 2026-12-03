@@ -1,7 +1,8 @@
 # Shareomat – Zugang einrichten und nutzen
 
-Shareomat ist mit einem Login geschützt, weil darin Rechnungen, Bankdaten und Adressen stehen. Es gibt ein
-**Administrator-Konto** mit vollem Zugriff. Mehrere Personen können es gemeinsam verwenden.
+Shareomat ist mit einem Login geschützt, weil darin Rechnungen, Bankdaten und Adressen stehen. Bei der Einrichtung
+entsteht ein **Administrator-Konto** mit vollem Zugriff. Weitere Personen erhalten unter **System → Benutzer** ein
+eigenes Konto mit einer Rolle je LEG (seit 0.6.42).
 
 ## 1. Zugang einrichten (einmalig)
 
@@ -53,8 +54,8 @@ kann nichts ändern.
   mehr als 10 Minuten her ist.
 - Nach vielen falschen Passwörtern ist die Anmeldung **auf diesem Gerät** für 15 Minuten gesperrt. Das Konto
   selbst wird nie gesperrt, andere Geräte können sich weiter anmelden.
-- Wer was gemacht hat, steht im internen Protokoll. Bei einem gemeinsamen Konto steht dort für alle derselbe
-  Name. Getrennte Konten für mehrere Personen sind vorbereitet und kommen später.
+- Wer was gemacht hat, steht im Änderungsprotokoll. Darum hat jede Person am besten ein eigenes Konto: Bei einem
+  gemeinsamen Konto steht dort für alle derselbe Name.
 - **Zugriff von unterwegs:** nur über eine verschlüsselte Verbindung, also Home Assistant mit HTTPS
   (z. B. Nabu Casa), Tailscale oder einen HTTPS-Proxy. Shareomat nie direkt ins Internet stellen. Docker
   ist standardmässig nur vom eigenen Computer aus erreichbar (`127.0.0.1:8099`).
@@ -64,7 +65,8 @@ kann nichts ändern.
 - Passwörter: Argon2id (19 MiB, 2 Iterationen, Parallelität 1), Mindestlänge 12, schwache Passwörter
   werden abgelehnt.
 - Sitzungen:
-  - Das Cookie enthält einen zufälligen 256-Bit-Token; in der Datenbank steht nur dessen SHA-256.
+  - Das Cookie enthält einen zufälligen 256-Bit-Token; in der Datenbank steht nur dessen SHA-256. Jede Anmeldung
+    erzeugt einen neuen Token.
   - Das Cookie ist `HttpOnly` und `SameSite=Lax`. Sein `Path` ist `/`, hinter dem HA-Supervisor nur der
     Ingress-Pfad des Add-ons. Unter HTTPS ist es `Secure`; HTTPS gilt nur, wenn `X-Forwarded-Proto` vom
     HA-Supervisor oder einem konfigurierten Proxy kommt.
@@ -78,15 +80,12 @@ kann nichts ändern.
     eintragen, wenn er den Header so setzt.
   - Needs verification: wie der HA-Supervisor `X-Forwarded-For` unter Ingress setzt, ist noch nicht am echten
     System geprüft. Das ist Teil des ersten Praxistests.
-- Uploads überschreiben nie eine vorhandene Datei. Der freie Name (`name-2.csv`, …) wird beim Ablegen atomar
-  belegt (`os.link`), sodass auch gleichzeitige Uploads gleichen Namens beide erhalten bleiben.
-  - Jede Anmeldung erzeugt einen neuen Token.
 - Zentrale Prüfung (`shareomat/web/login.py::gate`):
   - Jede Anfrage ausser statischen Dateien und Login-Seiten braucht eine gültige Sitzung und die Berechtigung
-    für die Aktion. Das gilt für Seiten, Downloads, Druckansichten, Uploads und «Lauf starten».
+    für die Aktion. Das gilt für Seiten, Downloads, Druckansichten und Uploads.
   - Geprüft wird, *bevor* ein Body gelesen wird.
   - `X-Ingress-Path` dient nur zum Bilden von Links und authentifiziert nie.
 - Schutz gegen gefälschte Formulare: ein eigener CSRF-Token pro Sitzung (statt eines Tokens für alle),
   Origin-Prüfung bei POST und ein Double-Submit-Token für das Login-Formular. Meldungen gelten pro Sitzung.
-- Rollen: vorbereitet in `shareomat/security/permissions.py`. Es gibt eine zentrale Zuordnung von Aktion zu
-  Berechtigung; derzeit existiert nur die Rolle «admin».
+- Rollen: `shareomat/security/permissions.py` ordnet jeder Aktion eine Berechtigung zu. Der Installations-Admin darf
+  alles; sonst gilt die Rolle je LEG: LEG-Verwaltung, Abrechnung oder Nur lesen.

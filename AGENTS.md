@@ -78,7 +78,7 @@ shareomat/web/          Admin-Weboberfläche (dünne Handler, rendert Templates)
 shareomat/database/     SQLite-Persistenz, ein Modul pro Entität
         │  liefert Domänen-Objekte an
         ▼
-shareomat/core/         Business-Logik: collector → pipeline → report
+shareomat/core/         Business-Logik: collector → pipeline → delivery, payments, export
         │  arbeitet auf
         ▼
 shareomat/models/       Reine Dataclasses, keine I/O, keine Business-Logik
@@ -94,7 +94,7 @@ nicht neu erfinden:
   Abrechnungslauf frisch, damit Änderungen in der Web-UI sofort wirken.
 * **Rohformat-Parser normalisieren immer auf ein gemeinsames internes
   Modell**, bevor sie in die Abrechnungslogik gehen (`IntervalReading` /
-  `EnergySlot`, siehe `shareomat/models/meter_data.py`). Ein Format-Parser
+  `MatchResult`, siehe `shareomat/models/meter_data.py` und `billing.py`). Ein Format-Parser
   in `shareomat/core/pipeline/raw/` kennt nur sein eigenes Format; die
   Abrechnungslogik kennt nie das ursprüngliche Lieferformat. Neue Formate
   bekommen ein eigenes Modul in `raw/`, nicht einen Sonderfall in der
@@ -117,9 +117,9 @@ nicht neu erfinden:
 ## Grundregeln
 
 1. Änderungen an Abrechnungs-/Matching-Logik nur über die bestehenden,
-   getesteten Funktionen (`compute_billing`, `match_all`, …) — kein
+   getesteten Funktionen (`compute_billing`, `official_match_results`, …) — kein
    Ad-hoc-SQL oder Parallel-Rechenweg in der Web-Schicht.
-2. Keine erfundenen Annahmen über externe Datenformate (SDAT-CH, EBL-Export,
+2. Keine erfundenen Annahmen über externe Datenformate (SDAT-CH, EBL-Tarife,
    ElCom/BFE/ENTSO-E-Schnittstellen, …). Ist ein Format/eine Regel nicht
    anhand offizieller Unterlagen gesichert: klar kennzeichnen (siehe
    "Umgang mit Unsicherheit" unten) statt zu raten. Bereits gelebtes
@@ -199,7 +199,7 @@ gekennzeichnet.
   präfixiert, unter einer `# ── Private helpers ──` -Trennlinie), die
   öffentliche(n) Funktion(en) am Dateiende (unter `# ── Public interface
   ──` bzw. `# ── Public functions ──`). Das ist die bestehende Konvention
-  im ganzen Projekt (`leg_parser.py`, `ebl_xlsx.py`, `leg_import.py`, …) —
+  im ganzen Projekt (`leg_billing.py`, `official_allocation.py`, `sdat_import.py`, …) —
   bitte fortführen, nicht auf eine andere Reihenfolge wechseln. Helfer und
   öffentliche Funktion(en) bleiben **in derselben Datei**; eine Trennung in
   zwei Dateien nach "privat"/"öffentlich" ist im modernen Python unüblich
