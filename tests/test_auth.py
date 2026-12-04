@@ -574,3 +574,43 @@ def test_public_forms_are_size_limited(server):
             if attempt == 2:
                 raise
     assert status == 413
+
+
+# ── the login form stays valid while the browser loads other things ─────────
+
+
+def _follow_like_a_browser(browser: Browser, path: str) -> None:
+    for _ in range(3):
+        status, headers, _html = browser.get(path)
+        if status != 303:
+            return
+        path = headers["Location"]
+
+
+def test_the_favicon_request_does_not_invalidate_the_open_login_form(server):
+    b = Browser(server["port"])
+    code = issue_setup_code(server["db"])
+    token = b.login_csrf("/first-login")
+    _follow_like_a_browser(b, "/favicon.ico")
+    status, headers, _ = b.post("/first-login", {"login_csrf": token, "code": code, "username": "admin",
+                                                 "password": PASSWORD, "password_repeat": PASSWORD})
+    assert status == 303 and headers["Location"] == "/"
+    c = Browser(server["port"])
+    token = c.login_csrf()
+    _follow_like_a_browser(c, "/favicon.ico")
+    _follow_like_a_browser(c, "/apple-touch-icon.png")
+    assert c.post("/login", {"login_csrf": token, "username": "admin", "password": PASSWORD, "next": "/"})[0] == 303
+
+
+@pytest.mark.parametrize("planted", ["", "x", "a" * 31, "a" * 33, "a" * 31 + "<", "\"><script>alert(1)</script>xxxxxx"])
+def test_a_strange_login_cookie_is_replaced_and_never_echoed(server, planted):
+    b = Browser(server["port"])
+    b.cookies["shareomat_login_csrf"] = planted
+    html = b.get("/first-login")[2]
+    token = re.search(r'name="login_csrf" value="([^"]+)"', html).group(1)
+    assert token != planted and re.fullmatch(r"[A-Za-z0-9_-]{32}", token) and "<script>alert" not in html
+    assert b.cookies["shareomat_login_csrf"] == token
+
+
+def test_two_browsers_get_different_login_tokens(server):
+    assert Browser(server["port"]).login_csrf("/first-login") != Browser(server["port"]).login_csrf("/first-login")

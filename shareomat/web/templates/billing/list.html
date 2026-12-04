@@ -18,15 +18,15 @@
       <tbody>
         {% for r in runs %}
         <tr>
-          <td>{{ r.period_start }} – {{ r.period_end }}</td>
+          <td>{{ r.period_start|local_date }} – {{ r.period_end|local_date }}</td>
           <td>
             <span class="status-pill {{ 'status-pill-active' if r.status == 'released' else 'status-pill-inactive' }}">
               {{ {'draft': 'Entwurf', 'released': 'Freigegeben', 'cancelled': 'Storniert'}.get(r.status, r.status) }}
             </span>
           </td>
           <td>{{ r.version }}</td>
-          <td>{{ r.computed_at.strftime("%Y-%m-%d %H:%M") }}</td>
-          <td>{{ r.released_at.strftime("%Y-%m-%d %H:%M") if r.released_at else '–' }}</td>
+          <td>{{ r.computed_at|local_time }}</td>
+          <td>{{ r.released_at|local_time if r.released_at else '–' }}</td>
           <td>{{ r.participant_count }}</td>
           <td>{{ r.total_local_kwh }}</td>
           <td>{{ r.total_leg_amount_chf }}</td>

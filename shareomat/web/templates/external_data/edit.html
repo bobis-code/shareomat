@@ -383,7 +383,7 @@
         <tr>
           <td>{{ imp.source }}</td>
           <td>{{ imp.data_type }}</td>
-          <td>{{ imp.fetched_at.strftime("%Y-%m-%d %H:%M") if imp.fetched_at else '–' }}</td>
+          <td>{{ imp.fetched_at|local_time if imp.fetched_at else '–' }}</td>
           <td><span class="status-pill {{ 'status-pill-active' if imp.status == 'ok' else 'status-pill-inactive' }}">{{ imp.status }}</span></td>
           <td style="font-family:monospace;font-size:.8rem;white-space:normal;word-break:break-word">{{ imp.detail }}</td>
         </tr>

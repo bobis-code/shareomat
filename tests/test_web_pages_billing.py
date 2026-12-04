@@ -125,3 +125,30 @@ def test_full_workflow_save_release(db_path, runtime):
     assert "Stornieren" in released_html
     assert "Freigegeben am" in released_html
     assert '<button type="submit">Freigeben</button>' not in released_html
+
+
+def test_stored_times_are_shown_in_swiss_time():
+    """Stored in UTC, read by people in Switzerland - also in a container whose own zone is UTC."""
+    from datetime import date as day
+    from datetime import datetime, timezone
+
+    from shareomat.web.rendering import _env
+    time, only_date = _env.filters["local_time"], _env.filters["local_date"]
+    winter, summer = datetime(2026, 12, 3, 23, 30, tzinfo=timezone.utc), datetime(2026, 7, 1, 22, 5, tzinfo=timezone.utc)
+    assert time(winter) == "04.12.2026 00:30" and only_date(winter) == "04.12.2026"
+    assert time(summer) == "02.07.2026 00:05" and time(winter.replace(tzinfo=None)) == "04.12.2026 00:30"
+    assert only_date(day(2026, 12, 3)) == "03.12.2026" and time(None) == only_date(None) == "–"
+
+
+def test_no_page_shows_a_stored_moment_without_the_local_zone():
+    """`...at.strftime('... %H:%M')` on a stored moment would print UTC."""
+    import re
+    from pathlib import Path
+
+    import shareomat.web
+    allowed = {"analysis/values.html"}                                # already local (database.sdat_analysis)
+    templates = Path(shareomat.web.__file__).parent / "templates"
+    found = [f"{p.relative_to(templates).as_posix()}: {m}" for p in templates.rglob("*.html")
+             for m in re.findall(r"[\w.\[\]()]+\.strftime\([^)]*%H:%M[^)]*\)", p.read_text(encoding="utf-8"))
+             if "astimezone(tz)" not in m and p.relative_to(templates).as_posix() not in allowed]
+    assert found == []

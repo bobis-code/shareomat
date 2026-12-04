@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Abrechnung{% endblock %}
-{% block heading %}Abrechnung {{ detail.run.period_start }} – {{ detail.run.period_end }} (Version {{ detail.run.version }}){% endblock %}
+{% block heading %}Abrechnung {{ detail.run.period_start|local_date }} – {{ detail.run.period_end|local_date }} (Version {{ detail.run.version }}){% endblock %}
 {% block content %}
 {% set issues = detail.run.quality_issues if detail.run.status == 'draft' else [] %}{% set hard_issues = detail.run.hard_issues %}
 {% if recipient_changes %}
@@ -45,8 +45,8 @@
     LEG-Preis: {{ detail.run.price_label }}
     {% for p in detail.run.prices %}({{ p.valid_from.strftime("%d.%m.") }}–{{ p.valid_until.strftime("%d.%m.%Y") }}:
       {{ p.local_rate_chf_kwh }} Bezug / {{ p.feed_in_rate_chf_kwh }} Vergütung / {{ p.admin_fee_chf_kwh }} Verwaltung CHF/kWh){% if not loop.last %}, {% endif %}{% endfor %} &middot;
-    Berechnet am {{ detail.run.computed_at.strftime("%Y-%m-%d %H:%M") }}
-    {% if detail.run.released_at %} &middot; Freigegeben am {{ detail.run.released_at.strftime("%Y-%m-%d %H:%M") }}{% endif %}
+    Berechnet am {{ detail.run.computed_at|local_time }}
+    {% if detail.run.released_at %} &middot; Freigegeben am {{ detail.run.released_at|local_time }}{% endif %}
   </div>
   {% if detail.run.release_override_reason %}
   <div class="error-box">Trotz offener Prüfpunkte freigegeben. Begründung: {{ detail.run.release_override_reason }}

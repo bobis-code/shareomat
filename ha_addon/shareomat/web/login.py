@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+import re
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
@@ -65,6 +66,7 @@ logger = logging.getLogger(__name__)
 
 SESSION_COOKIE = "shareomat_session"
 LOGIN_CSRF_COOKIE = "shareomat_login_csrf"
+_LOGIN_TOKEN = re.compile(r"[A-Za-z0-9_-]{32}")      # what secrets.token_urlsafe(24) makes
 HA_SUPERVISOR_IP = "172.30.32.2"
 FAILED_LOGIN_DELAY_SECONDS = 0.5     # slows guessing down; tests set it to 0
 ACCOUNT_DELAY_FACTOR = 1.0           # tests set it to 0 (the growing per-account delay)
@@ -193,10 +195,20 @@ def message_page(handler, ingress_path: str, title: str, text: str, *, status: i
                        status=status)
 
 
+def _login_token(handler) -> str:
+    """The token of the login form. A browser keeps the one it already has: it asks for /favicon.ico by itself,
+    is redirected to the login page, and a new token each time would make the open form invalid (0.6.57).
+    A value that does not look like one of ours is replaced."""
+    token = cookie_value(handler, LOGIN_CSRF_COOKIE)
+    if not _LOGIN_TOKEN.fullmatch(token):
+        token = secrets.token_urlsafe(24)
+    set_cookie(handler, LOGIN_CSRF_COOKIE, token, max_age=3600, same_site="Strict")
+    return token
+
+
 def _login_form(handler, ingress_path: str, *, error: str = "", username: str = "", next_path: str = "/",
                 status: int = 200) -> None:
-    token = secrets.token_urlsafe(24)
-    set_cookie(handler, LOGIN_CSRF_COOKIE, token, max_age=3600, same_site="Strict")
+    token = _login_token(handler)
     handler._send_html(render_standalone(
         "auth/login.html", ingress_path, login_csrf=token, error=error, username=username, next_path=next_path,
         remember_days=REMEMBER_DAYS, remember_allowed=remember_allowed(get_state().db_path),
@@ -206,8 +218,7 @@ def _login_form(handler, ingress_path: str, *, error: str = "", username: str = 
 
 def _setup_form(handler, ingress_path: str, *, error: str = "", username: str = "admin", status: int = 200) -> None:
     db_path = get_state().db_path
-    token = secrets.token_urlsafe(24)
-    set_cookie(handler, LOGIN_CSRF_COOKIE, token, max_age=3600, same_site="Strict")
+    token = _login_token(handler)
     handler._send_html(render_standalone(
         "auth/first_login.html", ingress_path, login_csrf=token, error=error, username=username,
         reset=has_users(db_path), remember_days=REMEMBER_DAYS, remember_allowed=remember_allowed(db_path)),

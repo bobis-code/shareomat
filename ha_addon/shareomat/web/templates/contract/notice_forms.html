@@ -10,7 +10,7 @@
     <dd>{% if a.notified_at %}✓ {{ a.notified_at.strftime('%d.%m.%Y') }}{% if a.notice_method %} · {{ notice_methods.get(a.notice_method, a.notice_method) }}{% endif %}
       {%- if doc %} · <a href="{{ url_for('documents', suffix='/notices/' ~ doc.id) }}">{{ 'E-Mail ansehen' if doc.method == 'email' else 'Schreiben ansehen' }}</a>
       {%- else %} · <span class="ck-meta">von Hand eingetragen, kein Dokument in Shareomat</span>{% if a.notice_evidence %} · {{ a.notice_evidence }}{% endif %} {{ paperless_ref(a.notice_paperless_id, a.notice_paperless_asn) }}{% endif %}
-      {% elif doc %}<span class="ck-warn-text">E-Mail vom {{ doc.created_at.strftime('%d.%m.%Y') }}: Ergebnis unklar</span>
+      {% elif doc %}<span class="ck-warn-text">E-Mail vom {{ doc.created_at|local_date }}: Ergebnis unklar</span>
         · <a href="{{ url_for('documents', suffix='/notices/' ~ doc.id) }}">klären</a>
       {% else %}<span class="ck-warn-text">offen</span>{% endif %}</dd>
     {% if a.consent_based %}

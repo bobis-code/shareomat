@@ -23,9 +23,9 @@
     {% for s in sessions %}
     <tr>
       <td data-label="Gerät"><strong>{{ s.device }}</strong>{% if s.current %} <span class="status-pill status-pill-active">dieses Gerät</span>{% endif %}</td>
-      <td data-label="Angemeldet seit">{{ s.session.created_at.strftime('%d.%m.%Y %H:%M') }}</td>
-      <td data-label="Zuletzt aktiv">{{ s.session.last_seen_at.strftime('%d.%m.%Y %H:%M') }}</td>
-      <td data-label="Gültig bis">{{ s.session.expires_at.strftime('%d.%m.%Y') }}{{ ' (angemeldet bleiben)' if s.session.remember }}</td>
+      <td data-label="Angemeldet seit">{{ s.session.created_at|local_time }}</td>
+      <td data-label="Zuletzt aktiv">{{ s.session.last_seen_at|local_time }}</td>
+      <td data-label="Gültig bis">{{ s.session.expires_at|local_date }}{{ ' (angemeldet bleiben)' if s.session.remember }}</td>
     </tr>
     {% endfor %}
     </tbody>

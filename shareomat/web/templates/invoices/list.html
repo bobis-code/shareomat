@@ -56,7 +56,7 @@
         {% else %}<td data-label="Fällig">{{ d.due_date.strftime('%d.%m.%Y') if d.due_date }}</td>{% endif %}
         <td data-label="Status"><span class="status-pill {{ 'status-pill-active' if st in ('paid', 'payout_done') else 'status-pill-inactive' }}">{{ state_labels[st] }}</span>
           {% if d.reminder_block_reason %}<span class="ts">Mahnsperre</span>{% endif %}</td>
-        <td data-label="Versand">{{ d.sent_at.strftime('%d.%m.%Y') if d.sent_at else ('–' if d.status == 'cancelled' else 'noch nicht') }}</td>
+        <td data-label="Versand">{{ d.sent_at|local_date if d.sent_at else ('–' if d.status == 'cancelled' else 'noch nicht') }}</td>
         <td data-label=""><a class="btn btn-muted btn-small" href="{{ url_for('invoices', suffix='/' + d.id|string) }}">Öffnen</a></td>
       </tr>
       {% endfor %}

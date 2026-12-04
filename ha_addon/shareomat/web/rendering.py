@@ -17,11 +17,13 @@ Part of:
 from __future__ import annotations
 
 import hashlib
+import os
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 import jinja2
 
@@ -40,6 +42,29 @@ _env = jinja2.Environment(
     autoescape=True,
 )
 _env.filters["path_segment"] = lambda value: quote(str(value), safe="")
+_LOCAL_TZ = ZoneInfo(os.environ.get("SHAREOMAT_TZ", "Europe/Zurich"))
+
+
+def _local(moment: datetime) -> datetime:
+    """A stored moment (UTC) in the reader's zone. Never the server's own zone: a container runs in UTC."""
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(_LOCAL_TZ)
+
+
+def _local_time(moment: datetime | None) -> str:
+    return _local(moment).strftime("%d.%m.%Y %H:%M") if moment is not None else "–"
+
+
+def _local_date(value: date | datetime | None) -> str:
+    """The reader's day of a stored moment; a plain date stays as it is."""
+    if value is None:
+        return "–"
+    return (_local(value) if isinstance(value, datetime) else value).strftime("%d.%m.%Y")
+
+
+_env.filters["local_time"] = _local_time
+_env.filters["local_date"] = _local_date
 
 
 def _asset_version() -> str:

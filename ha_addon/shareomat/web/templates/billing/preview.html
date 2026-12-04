@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Abrechnung – Vorschau{% endblock %}
-{% block heading %}Vorschau: {{ preview.period_start }} – {{ preview.period_end }}{% endblock %}
+{% block heading %}Vorschau: {{ preview.period_start|local_date }} – {{ preview.period_end|local_date }}{% endblock %}
 {% block content %}
 {% set issues = preview.availability.blocking_issues %}{% set hard_issues = preview.availability.hard_issues %}
 <div class="card">

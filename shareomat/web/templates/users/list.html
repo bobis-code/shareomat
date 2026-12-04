@@ -94,7 +94,7 @@
   </form>
   <p class="ts">Aufräumen täglich: beendete Sitzungen nach {{ keep_sessions_days }} Tagen, Anmeldeversuche nach
     {{ keep_attempts_days }} Tagen. Das Änderungsprotokoll bleibt immer.
-    {% if last_prune %}Zuletzt: {{ last_prune[0].astimezone().strftime('%d.%m.%Y %H:%M') }}, {{ last_prune[1] }} Sitzung(en),
+    {% if last_prune %}Zuletzt: {{ last_prune[0]|local_time }}, {{ last_prune[1] }} Sitzung(en),
     {{ last_prune[2] }} Versuch(e) gelöscht.{% else %}Noch nicht gelaufen.{% endif %}</p>
 </div>
 

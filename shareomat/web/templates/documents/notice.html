@@ -4,7 +4,7 @@
 {% block content %}
 <div class="card">
   {% if notice.outcome_unknown %}
-  <div class="error-box"><strong>Ergebnis unklar:</strong> Der Versand vom {{ notice.created_at.strftime('%d.%m.%Y %H:%M') }}
+  <div class="error-box"><strong>Ergebnis unklar:</strong> Der Versand vom {{ notice.created_at|local_time }}
     wurde begonnen, aber nicht abgeschlossen. Bitte im Postfach des Absenders unter «Gesendet» nachsehen.
     <form method="post" action="{{ url_for('checklist', suffix='/notice/' ~ notice.id ~ '/resolve') }}" class="actions-row">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -25,7 +25,7 @@
       <tr><th>{{ 'Anhang' if notice.method == 'email' else 'Schreiben' }}</th>
         <td><a target="_blank" rel="noopener" href="{{ url_for('documents', suffix='/notices/' ~ notice.id ~ '/pdf') }}">
           {{ notice.attachment_name if notice.method == 'email' else 'Schreiben mit Vertrag als PDF' }}</a></td></tr>
-      <tr><th>Erstellt</th><td class="ts">{{ notice.created_at.strftime('%d.%m.%Y %H:%M') }} von {{ notice.created_by or '–' }}</td></tr>
+      <tr><th>Erstellt</th><td class="ts">{{ notice.created_at|local_time }} von {{ notice.created_by or '–' }}</td></tr>
     </tbody>
   </table></div>
   <pre style="white-space:pre-wrap;font-family:inherit;background:#f6f6f6;padding:12px;border-radius:6px">{{ notice.body }}</pre>

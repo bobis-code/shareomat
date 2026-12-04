@@ -32,6 +32,23 @@ Shareomat läuft **als Home-Assistant-Add-on** oder **eigenständig mit Docker u
 | **Sicherheit** | Login, Benutzer mit Rollen je LEG, Änderungsprotokoll, Sicherung und Wiederherstellung |
 | **Anbindung** | MQTT und Home Assistant Discovery, Live-Werte, [Emsomat](#emsomat-optional) (alles optional) |
 
+## So sieht es aus
+
+Alle Bilder zeigen eine erfundene LEG mit erfundenen Namen, Messwerten und Beträgen.
+
+| Übersicht mit Monatsabschluss | Abrechnung |
+|---|---|
+| ![Übersicht](docs/bilder/uebersicht.png) | ![Abrechnung](docs/bilder/abrechnung.png) |
+| **Auswertung der Messdaten** | **Automatik** |
+| ![Auswertung](docs/bilder/auswertung.png) | ![Automatik](docs/bilder/automatik.png) |
+
+<details>
+<summary>Beispiel einer Rechnung mit QR-Zahlteil</summary>
+
+![QR-Rechnung](docs/bilder/qr-rechnung.png)
+
+</details>
+
 ## Stand der Entwicklung
 
 Über 1800 automatische Tests und mehr als 30 begründete

@@ -136,7 +136,7 @@
   <h3 style="margin-top:16px">Automatische Sicherung</h3>
   <p class="ts">{% if auto_backup.enabled %}Eingeschaltet: täglich ab {{ '%02d'|format(auto_backup.hour) }}:00 Uhr,
     die letzten {{ auto_backup.keep }} automatischen Sicherungen bleiben.{% else %}Ausgeschaltet.{% endif %}
-    {% if auto_backup_last %}Letzter Lauf {{ auto_backup_last.at.astimezone().strftime('%d.%m.%Y %H:%M') }}:
+    {% if auto_backup_last %}Letzter Lauf {{ auto_backup_last.at|local_time }}:
     <span class="status-pill {{ 'status-pill-active' if auto_backup_last.ok else 'status-pill-inactive' }}">{{ 'erstellt' if auto_backup_last.ok else 'fehlgeschlagen' }}</span>
     {{ auto_backup_last.message }}{% endif %}</p>
   <form class="form-card" method="post" action="{{ url_for('settings', suffix='/backup/auto') }}">
@@ -176,7 +176,7 @@
         {% for b in backups %}
         <tr>
           <td style="font-family:monospace">{{ b.name }}{% if b.automatic %} <span class="status-pill">automatisch</span>{% endif %}</td>
-          <td class="ts">{{ b.created_at.astimezone().strftime('%d.%m.%Y %H:%M') }}</td>
+          <td class="ts">{{ b.created_at|local_time }}</td>
           <td class="ts">{{ '%.1f'|format(b.size / 1048576) }} MB</td>
           <td>{% if not backup_password_needed %}<a class="btn-small btn-secondary"
                  href="{{ url_for('settings', suffix='/backup/' + b.name) }}">Herunterladen</a>{% endif %}</td>
@@ -208,7 +208,7 @@
       <div class="field">
         <label for="restore_name">Sicherung</label>
         <select id="restore_name" name="name">
-          {% for b in backups %}<option value="{{ b.name }}">{{ b.created_at.astimezone().strftime('%d.%m.%Y %H:%M') }} — {{ b.name }}</option>{% endfor %}
+          {% for b in backups %}<option value="{{ b.name }}">{{ b.created_at|local_time }} — {{ b.name }}</option>{% endfor %}
         </select>
       </div>
       <div class="field">

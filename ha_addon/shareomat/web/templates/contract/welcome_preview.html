@@ -9,7 +9,7 @@
   <div class="error-box"><strong>Kann nicht gesendet werden:</strong> {{ refused }}</div>
   {% elif preview %}
   {% if preview.unknown_since %}
-  <div class="error-box"><strong>Ergebnis unklar:</strong> Der Versand vom {{ preview.unknown_since.strftime('%d.%m.%Y %H:%M') }}
+  <div class="error-box"><strong>Ergebnis unklar:</strong> Der Versand vom {{ preview.unknown_since|local_time }}
     wurde begonnen, aber nicht abgeschlossen. Bitte im Postfach unter «Gesendet» nachsehen.
     <form method="post" action="{{ url_for('contract', suffix=base + '/welcome') }}" style="margin-top:6px">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -17,7 +17,7 @@
       <button type="submit" class="btn-small">Im Postfach gefunden — als gesendet erfassen</button>
     </form></div>
   {% elif preview.sent_at %}
-  <div class="info-box">Bereits gesendet am {{ preview.sent_at.strftime('%d.%m.%Y') }}.</div>
+  <div class="info-box">Bereits gesendet am {{ preview.sent_at|local_date }}.</div>
   {% endif %}
   <div class="table-wrap"><table>
     <tbody>

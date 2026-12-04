@@ -460,7 +460,7 @@
         {% if events %}
         <details class="ck-more"><summary>Verlauf ({{ events|length }})</summary>
           <ol class="ck-history ck-more-body">{% for e in events %}
-            <li><span class="ck-meta">{{ e.occurred_at.astimezone().strftime('%d.%m.%Y %H:%M') }}{% if e.actor %} · {{ e.actor }}{% endif %}</span>
+            <li><span class="ck-meta">{{ e.occurred_at|local_time }}{% if e.actor %} · {{ e.actor }}{% endif %}</span>
               <div>{{ e.action }}{% if e.detail %} — {{ e.detail }}{% endif %}</div></li>
           {% endfor %}</ol>
         </details>
