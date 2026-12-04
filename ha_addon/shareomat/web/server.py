@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import threading
 import time
@@ -81,6 +82,9 @@ _HTML_CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src '
 __all__ = ["WebServer", "get_state"]
 
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
+# Return targets of forms (return_to=checklist / declaration): only these shapes are accepted, never a free URL.
+_RETURN_MONTH = re.compile(r"20[0-9]{2}-(0[1-9]|1[0-2])")
+_RETURN_NUMBER = re.compile(r"[0-9]{1,12}")
 _ALLOWED_DOCUMENT_EXT = {".pdf", ".jpg", ".jpeg", ".png"}
 _MAX_DOCUMENT_BYTES = 20 * 1024 * 1024  # 20 MB per signed declaration
 _DOCUMENT_MIME = {".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
@@ -497,8 +501,16 @@ class _Handler(BaseHTTPRequestHandler):
             # Forms on the checklist post to the existing pages and come back here.
             # Only this fixed target is accepted (no open redirect).
             participant = form.get("return_participant") or ""
-            redirect_to = url_for(ingress_path, "checklist") + (
-                f"?p={quote(participant, safe='')}#detail" if participant else "")
+            query = [f"p={quote(participant, safe='')}"] if participant else []
+            if _RETURN_MONTH.fullmatch(form.get("return_month") or ""):
+                query.append(f"m={form['return_month']}")
+            redirect_to = url_for(ingress_path, "checklist") + ("?" + "&".join(query) if query else "") + (
+                "#detail" if participant else "")
+        if redirect_to is None and form.get("return_to") == "declaration":
+            # Forms on one participant's Beitritt page come back to that page; only a number is accepted.
+            assignment = form.get("return_assignment") or ""
+            if _RETURN_NUMBER.fullmatch(assignment):
+                redirect_to = url_for(ingress_path, "contract", suffix=f"/participants/{int(assignment)}/declaration")
         if redirect_to is None:
             redirect_to = url_for(ingress_path, route)
         self._redirect(redirect_to)

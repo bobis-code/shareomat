@@ -222,6 +222,8 @@ def test_form_has_no_evidence_field_and_two_buttons(db, web):  # noqa: F811
     html = _page(f"/checklist?batch=notice&v={web.id}")
     assert 'name="step" value="preview"' in html and 'name="step" value="send"' in html
     assert 'name="evidence"' not in html.split('id="sammel"')[1].split("</form>")[0]
+    selection = html.split('id="sammel"')[1].split("</form>")[0]
+    assert ">Haus 2</label>" in selection and ">p2</label>" not in selection       # names, not internal IDs
     assert "anderer Weg" not in html.split('id="sammel"')[1].split("</form>")[0]
 
 
@@ -267,6 +269,7 @@ def test_test_mail_goes_only_to_the_given_address_and_records_nothing(db, web, s
     assert sent["to"] == ["pruefer@example.ch"] and sent["message"]["Subject"].startswith("[TEST] ")
     assert _attachments(sent["message"])[0][0] == "Gesellschaftsvertrag_v2.pdf"
     assert list_notices(db) == [] and all(a.notified_at is None for a in list_assignments_for_version(db, web.id))
+    assert "wie an Haus 2" in flashes[-1][0] and "wie an p2" not in flashes[-1][0]      # the name, not the ID
     with pytest.raises(FormError):
         _post(step="test", version_id=str(web.id), token=token, to_address="kein-mail")
 
@@ -420,17 +423,98 @@ def test_consent_version_sends_the_notice_and_records_the_consent(db, consent_ve
     assert "Zustimmung erfassen" not in section and "Mitteilung senden" in section
 
 
+def _drafts(db, version, method):  # noqa: F811
+    ids = list(_ids(db, version).values())
+    return {d.participant_id: d for d in build_drafts(db, version.id, ids, method=method, notice_date=local_today())}
+
+
+def test_a_consent_version_asks_for_consent_in_the_e_mail_and_the_letter(db, consent_version):  # noqa: F811
+    from shareomat.core.email_templates import CONSENT_REQUEST_EMAIL, CONSENT_REQUEST_LETTER
+    from shareomat.web.pages.documents import notice_letter_page
+
+    mail = _drafts(db, consent_version, "email")["p2"]
+    assert CONSENT_REQUEST_EMAIL in mail.body and "Antwort auf diese E-Mail" in mail.body
+    assert "{zustimmung_bitte}" not in mail.body and "\n\n\n" not in mail.body
+    letter = _drafts(db, consent_version, "letter")["p2"]
+    assert CONSENT_REQUEST_LETTER in letter.body and "Antwort auf diese E-Mail" not in letter.body
+    page = notice_letter_page(consent_version, recipient=letter.to, subject=letter.subject, body=letter.body,
+                              notice_date=letter.notice_date)
+    assert "Zustimmung zur Fassung Version 2" in page and "Unterschrift:" in page
+
+
+def test_a_normal_version_does_not_ask_for_consent(db, v2):  # noqa: F811
+    from shareomat.web.pages.documents import notice_letter_page
+
+    for method in ("email", "letter"):
+        body = _drafts(db, v2, method)["p2"].body
+        assert "Zustimmung" not in body and "{zustimmung_bitte}" not in body
+        assert "\n\n\n" not in body and "Vertrag.\n\nBei Fragen" in body      # no empty paragraph left
+    letter = _drafts(db, v2, "letter")["p2"]
+    page = notice_letter_page(v2, recipient=letter.to, subject=letter.subject, body=letter.body,
+                              notice_date=letter.notice_date)
+    assert "Zustimmung zur Fassung" not in page
+
+
+def test_an_own_template_without_the_placeholder_stays_as_written(db, consent_version):  # noqa: F811
+    from shareomat.database.email_templates import save_email_template
+
+    save_email_template(db, "contract_notice", "Vertrag {vertrag_version}", "Hallo {name}, neuer Vertrag.")
+    assert _drafts(db, consent_version, "email")["p2"].body == "Hallo Haus 2, neuer Vertrag."
+
+
 def test_contract_detail_page_has_the_same_section(db, web):  # noqa: F811
     a2 = _ids(db, web)["p2"]
     html = contract_page.handle_get(RequestContext(method="GET", ingress_path="",
                                                    segments=["participants", str(a2), "declaration"]))
     assert "Mitteilung senden" in html and 'name="step" value="preview"' in html and f'name="sel_{a2}"' in html
-    form = html.split('action="/checklist/batch"')[1].split("</form>")[0]          # errors come back to p2
-    assert 'name="return_to" value="checklist"' in form and 'name="return_participant" value="p2"' in form
+    form = html.split('action="/checklist/batch"')[1].split("</form>")[0]          # errors come back to this page
+    assert 'name="return_to" value="declaration"' in form and f'name="return_assignment" value="{a2}"' in form
+    assert 'value="checklist"' not in form
     _send(db, web, [a2], _Transport())
     html = contract_page.handle_get(RequestContext(method="GET", ingress_path="",
                                                    segments=["participants", str(a2), "declaration"]))
     assert "E-Mail ansehen" in html and "Mitteilung zurücknehmen" in html and "Mitteilung senden" not in html
+
+
+def _declaration(assignment_id: int, query: dict | None = None) -> str:
+    return contract_page.handle_get(RequestContext(method="GET", ingress_path="", query=query or {},
+                                                   segments=["participants", str(assignment_id), "declaration"]))
+
+
+def test_preview_from_the_beitritt_page_stays_on_that_page(db, web, smtp_server, flashes):  # noqa: F811
+    ids = _ids(db, web)
+    a2 = ids["p2"]
+    form = {"version_id": str(web.id), "notice_method": "email", "batch_date": local_today().isoformat(),
+            f"sel_{a2}": "on", "p": "p2", "return_to": "declaration", "return_assignment": str(a2)}
+    location = _post(step="preview", **form)
+    assert location.startswith(f"/contract/participants/{a2}/declaration?batch=notice&v={web.id}&t=")
+    assert location.endswith("#sammel")
+    token = _token(location)
+    html = _declaration(a2, {"batch": "notice", "v": str(web.id), "t": token})
+    card = html.split('id="sammel"')[1].split('/vnb-notified"')[0]               # up to the next form of the page
+    assert "Vorschau — noch nichts gesendet" in card and "p2@example.ch" in card and "p3@example.ch" not in card
+    assert "Gesellschaftsvertrag_v2.pdf" in card and "Senden (1)" in card and "Test an mich senden" in card
+    assert f'href="/contract/participants/{a2}/declaration">Auswahl ändern' in card
+    assert card.count('name="return_to" value="declaration"') == 2                 # Senden and Test come back here
+    assert "Beitritt — Haus 2" in html or "Haus 2" in html.split("<h1")[1]
+    assert 'id="sammel"' not in _declaration(ids["p3"], {"batch": "notice", "t": token})   # only on p2's own page
+    assert 'id="sammel"' not in _declaration(a2)                                     # no token: no preview
+    assert smtp_server.outbox == [] and list_notices(db) == []
+    back = {"p": "p2", "return_to": "declaration", "return_assignment": str(a2)}
+    assert _post(step="test", version_id=str(web.id), token=token, to_address="pruefer@example.ch", **back) == location
+    assert _post(step="send", version_id=str(web.id), token=token, **back) == "/documents#mitteilungen"
+    assert [m["to"][0] for m in smtp_server.outbox] == ["pruefer@example.ch", "p2@example.ch"]
+
+
+def test_every_form_of_the_beitritt_page_comes_back_to_it(db, consent_version):  # noqa: F811
+    a2 = _ids(db, consent_version)["p2"]
+    html = _declaration(a2)
+    forms = html.split("<form")[1:]
+    assert forms and all(f'name="return_assignment" value="{a2}"' in f.split("</form>")[0] for f in forms), [
+        f.split(">")[0] for f in forms if f'name="return_assignment" value="{a2}"' not in f.split("</form>")[0]]
+    consent = html.split("Zustimmung erfassen")[1].split("</form>")[0]
+    assert f'<label for="consent_at_{a2}">' in consent and f'id="consent_at_{a2}"' in consent
+    assert f'<label for="consent_evidence_{a2}">' in consent and f'id="consent_evidence_{a2}"' in consent
 
 
 # ── through the web server ──
@@ -483,3 +567,31 @@ def test_participant_preview_and_take_back_over_http(server, monkeypatch):  # no
         "csrf_token": browser.page_csrf("/checklist?p=p2")})
     assert status == 303 and headers["Location"] == "/checklist?p=p2#detail"
     assert {a.participant_id: a.notified_at for a in list_assignments_for_version(db_file, v2.id)}["p2"] is None
+
+
+@pytest.mark.parametrize("extra, expected", [
+    ({"return_to": "checklist", "return_participant": "p2", "return_month": "2026-11"}, "/checklist?p=p2&m=2026-11#detail"),
+    ({"return_to": "checklist", "return_participant": "p2", "return_month": "2026-13"}, "/checklist?p=p2#detail"),
+    ({"return_to": "checklist", "return_participant": "p2", "return_month": "//evil.example"}, "/checklist?p=p2#detail"),
+    ({"return_to": "declaration", "return_assignment": "{a2}"}, "/contract/participants/{a2}/declaration"),
+    ({"return_to": "declaration", "return_assignment": "//evil.example"}, "/contract"),
+    ({"return_to": "declaration", "return_assignment": "١٢"}, "/contract"),
+    ({}, "/contract"),
+])
+def test_a_form_comes_back_where_it_was_sent_from(server, monkeypatch, extra, expected):  # noqa: F811
+    from tests.test_auth import _setup_admin
+    from tests.test_participant_workflow_0613 import _prepare_server_data
+
+    db_file = server["db"]
+    for row in _prepare_server_data(server, monkeypatch).values():
+        _sign(db_file, row.id)
+    v2 = _successor(db_file, monkeypatch, date(2026, 9, 1), date(2027, 6, 1), consent_of_all=True)
+    a2 = _ids(db_file, v2)["p2"]
+    browser = _setup_admin(server)
+    form = {key: value.replace("{a2}", str(a2)) for key, value in extra.items()}
+    status, headers, _ = browser.post(f"/contract/participants/{a2}/consent", {   # refused (no date): same target
+        **form, "consent_at": "", "csrf_token": browser.page_csrf("/checklist?p=p2")})
+    assert status == 303 and headers["Location"] == expected.replace("{a2}", str(a2))
+    status, headers, _ = browser.post(f"/contract/participants/{a2}/consent", {   # saved: same target
+        **form, "consent_at": "2026-10-01", "consent_evidence": "Test", "csrf_token": browser.page_csrf("/checklist?p=p2")})
+    assert status == 303 and headers["Location"] == expected.replace("{a2}", str(a2))

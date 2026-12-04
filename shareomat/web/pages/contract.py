@@ -112,6 +112,7 @@ from shareomat.models.contract_notice import SENDABLE_NOTICE_METHODS
 from shareomat.models.participant import Participant
 from shareomat.models.external_data import SupplierTariff
 from shareomat.models.tariff import RATE_MODE_FLAT
+from shareomat.web.pages.checklist import notice_preview_for
 from shareomat.web.pages.meters import METER_ROLE_STORAGE_HINT
 from shareomat.database.memberships import list_memberships
 from shareomat.core.paperless import PaperlessValueError, document_link, parse_number
@@ -665,6 +666,9 @@ def handle_get(ctx: RequestContext) -> str:
                                 title="Beitrittserklärung nicht gefunden", description="")
         assignment, participant, version, declaration_text, issues = found
         paperless_url = getattr(ctx.runtime, "paperless_url", "") if ctx.runtime else ""
+        token = (ctx.query.get("t") or "") if ctx.query.get("batch") == "notice" else ""
+        shown = notice_preview_for(ctx.db_path, token, assignment.id) if token else None
+        notice_preview, batch_version = shown if shown else (None, None)
         return render_page(
             "contract/declaration.html", ctx, "contract",
             declaration_text=declaration_text, participant=participant, version=version, assignment=assignment,
@@ -674,6 +678,8 @@ def handle_get(ctx: RequestContext) -> str:
             send_methods=SENDABLE_NOTICE_METHODS, local_today=local_today(),
             notice_docs=notice_documents(ctx.db_path, [assignment]),
             events=list_events(ctx.db_path, entity="participant", entity_id=participant.participant_id),
+            return_to_declaration=True, notice_preview=notice_preview, batch_version=batch_version,
+            token=token if notice_preview else "",
         )
 
     settings = get_contract_settings(ctx.db_path)

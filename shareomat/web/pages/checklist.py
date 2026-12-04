@@ -57,6 +57,7 @@ from shareomat.database.contract_notices import ContractNoticeError, local_today
 from shareomat.database.contract_versions import get_contract_version, list_contract_versions
 from shareomat.database.memberships import MembershipError, confirm_review
 from shareomat.database.participant_checklist import COLUMNS, STATE_LABELS, STATE_SYMBOLS, build_checklist
+from shareomat.database.participants import list_participants
 from shareomat.database.participant_contract import (
     ACCEPTANCE_METHODS,
     BATCH_KINDS,
@@ -258,6 +259,16 @@ def _notice_version(db_path, version_id: int | None):
     return version
 
 
+def _labels(db_path) -> dict[str, str]:
+    """Participant ID -> name, for messages the operator reads (names, not internal IDs)."""
+    return {p.participant_id: p.label for p in list_participants(db_path)}
+
+
+def _named(db_path, items: list[tuple[str, str]]) -> str:
+    labels = _labels(db_path)
+    return "; ".join(f"{labels.get(pid, pid)} ({why})" for pid, why in items)
+
+
 def _notice_preview(db_path, parked: dict) -> dict:
     """What the preview page shows: per participant the e-mail (or letter), or why it can not go out."""
     view = {"method": parked["method"], "method_label": SENDABLE_NOTICE_METHODS[parked["method"]],
@@ -304,9 +315,9 @@ def _send_notices(ctx: RequestContext, version_id: int | None) -> str:
     verb = "gesendet" if method == NOTICE_METHOD_EMAIL else "erstellt"
     message = f"Vertragsmitteilung v{version.version}: {len(outcome.done)} {verb} und eingetragen."
     if outcome.failed:
-        message += " Nicht " + verb + ": " + "; ".join(f"{pid} ({why})" for pid, why in outcome.failed) + "."
+        message += " Nicht " + verb + ": " + _named(ctx.db_path, outcome.failed) + "."
     if outcome.notes:
-        message += " Gesendet, aber nicht eingetragen: " + "; ".join(f"{pid} ({why})" for pid, why in outcome.notes) + "."
+        message += " Gesendet, aber nicht eingetragen: " + _named(ctx.db_path, outcome.notes) + "."
     get_state().set_flash(message, ok=not outcome.failed and not outcome.notes)
     return url_for(ctx.ingress_path, "documents") + "#mitteilungen"
 
@@ -337,7 +348,7 @@ def _send_notice_test(ctx: RequestContext, back: str) -> str:
         raise FormError(f"Test nicht gesendet, PDF fehlt: {exc}")
     if not take_test_slot():
         raise FormError("Zu viele Test-E-Mails in der letzten Stunde. Bitte später wieder.")
-    label = f"Vertragsmitteilung v{version.version} (wie an {draft.participant_id})"
+    label = f"Vertragsmitteilung v{version.version} (wie an {draft.participant_label})"
     try:
         send_mail(_smtp(), test_mail(draft, pdf, to))
     except MailError as exc:
@@ -422,6 +433,7 @@ def handle_get(ctx: RequestContext) -> str:
         preview=preview, token=token, state_labels=STATE_LABELS, state_symbols=STATE_SYMBOLS,
         paperless_url=paperless_url, paperless_link=lambda number: document_link(paperless_url, number),
         today=date.today(), return_to_checklist=True,
+        participant_labels={r.participant.participant_id: r.participant.label for r in checklist.rows},
     )
 
 
@@ -433,7 +445,8 @@ def handle_post(ctx: RequestContext) -> str | None:
             membership = confirm_review(ctx.db_path, int(ctx.segments[1]))
         except (ValueError, MembershipError) as exc:
             raise FormError(str(exc))
-        get_state().set_flash(f"Mitgliedschaft von {membership.participant_id} geprüft — Abrechnung wieder möglich.",
+        name = _labels(ctx.db_path).get(membership.participant_id, membership.participant_id)
+        get_state().set_flash(f"Mitgliedschaft von {name} geprüft — Abrechnung wieder möglich.",
                               ok=True)
         return f"{base}?p={quote(membership.participant_id, safe='')}"
 
@@ -465,6 +478,10 @@ def handle_post(ctx: RequestContext) -> str | None:
         back += f"&p={quote(_form_participant(ctx), safe='')}"
 
     if kind == "notice":
+        assignment = ctx.form.get("return_assignment") or ""
+        if ctx.form.get("return_to") == "declaration" and assignment.isascii() and assignment.isdigit()                 and len(assignment) <= 12:
+            # Sent from the participant's Beitritt page: the preview is shown there, not on the checklist.
+            back = url_for(ctx.ingress_path, "contract", suffix=f"/participants/{int(assignment)}/declaration") +                 "?batch=notice" + (f"&v={version_id}" if version_id else "")
         return _notice_post(ctx, version_id, back)
 
     if ctx.form.get("step") == "apply":
@@ -478,7 +495,7 @@ def handle_post(ctx: RequestContext) -> str | None:
             raise FormError(str(exc))
         message = f"{BATCH_KINDS[kind]['title']}: für {len(result.done)} Teilnehmer gespeichert (Sammel-Nr. {result.batch_id})."
         if result.skipped:
-            message += " Nicht übernommen: " + "; ".join(f"{pid} ({why})" for pid, why in result.skipped) + "."
+            message += " Nicht übernommen: " + _named(ctx.db_path, result.skipped) + "."
         get_state().set_flash(message, ok=True)
         return base
 
@@ -493,6 +510,17 @@ def handle_post(ctx: RequestContext) -> str | None:
     token = _park({"kind": kind, "version_id": version_id, "assignment_ids": [a for a, _ in checked.ok],
                    "values": values, "ok": checked.ok, "skipped": checked.skipped})
     return f"{back}&t={token}"
+
+
+def notice_preview_for(db_path, token: str, assignment_id: int) -> tuple[dict, object] | None:
+    """(preview, version) of this user's still valid notice preview `token` if it is for `assignment_id`, else None.
+
+    For the Beitritt page, which shows the same preview as the checklist.
+    """
+    parked = _peek(token) if token else None
+    if parked is None or parked["kind"] != "notice" or assignment_id not in parked["assignment_ids"]:
+        return None
+    return _notice_preview(db_path, parked), get_contract_version(db_path, parked["version_id"])
 
 
 def notice_draft_pdf(db_path, query: dict) -> tuple[str, bytes]:

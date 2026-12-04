@@ -22,11 +22,10 @@
   {% if (not a.notified_at and not doc) or (a.consent_based and not a.consent_at) %}
   <div class="ck-forms">
     {% if not a.notified_at and not doc %}
-    {#- Posts to the checklist from both pages; a refused form comes back to this participant there. -#}
+    {#- Posts to the checklist from both pages; preview, test and errors come back to the page it was sent from (back(): checklist or Beitritt page). -#}
     <form method="post" action="{{ url_for('checklist', suffix='/batch') }}" class="ck-mini">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <input type="hidden" name="return_to" value="checklist">
-      <input type="hidden" name="return_participant" value="{{ a.participant_id }}">
+      {{ back() }}
       <input type="hidden" name="kind" value="notice">
       <input type="hidden" name="version_id" value="{{ a.contract_version_id }}">
       <input type="hidden" name="sel_{{ a.id }}" value="on">
@@ -50,8 +49,8 @@
     <form method="post" action="{{ url_for('contract', suffix='/participants/' ~ a.id ~ '/consent') }}" class="ck-mini">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{{ back() }}
       <h4>Zustimmung erfassen</h4>
-      <div class="field"><label>Zustimmung erhalten am</label><input type="date" name="consent_at" required max="{{ today.isoformat() }}"></div>
-      <div class="field"><label>Nachweis der Zustimmung</label><input type="text" name="consent_evidence" maxlength="500" placeholder="z. B. unterschriebene Änderung vom …"></div>
+      <div class="field"><label for="consent_at_{{ a.id }}">Zustimmung erhalten am</label><input type="date" id="consent_at_{{ a.id }}" name="consent_at" required max="{{ today.isoformat() }}"></div>
+      <div class="field"><label for="consent_evidence_{{ a.id }}">Nachweis der Zustimmung</label><input type="text" id="consent_evidence_{{ a.id }}" name="consent_evidence" maxlength="500" placeholder="z. B. unterschriebene Änderung vom …"></div>
       {{ paperless_fields('consent_') }}
       <button type="submit">Zustimmung speichern</button>
     </form>

@@ -109,13 +109,22 @@ Muster-PDF scannen) im Einsatz.
    * **Pro Teilnehmer** (Checkliste → Teilnehmer → «Mitteilung / Zustimmung», ebenso die
      Vertragsseite des Teilnehmers) derselbe Ablauf für diesen einen Teilnehmer: Versandart,
      Versanddatum, «Vorschau» oder «Senden». Das Formular zum Erfassen von Hand (mit Nachweis-
-     und Paperless-Feldern) gibt es dort nicht mehr (Nachtrag 26.11.2026).
+     und Paperless-Feldern) gibt es dort nicht mehr (Nachtrag 26.11.2026). Vorschau, Test und eine
+     abgelehnte Eingabe bleiben auf der Seite, auf der man begonnen hat: Auf der Vertragsseite des
+     Teilnehmers (Beitritt) erscheint die Vorschau dort, nicht in der Checkliste; die Formulare dieser
+     Seite führen nach dem Speichern auf sie zurück, die der Checkliste in den gewählten Monat
+     (Nachtrag 04.12.2026).
    * Eine eingetragene Mitteilung zeigt «E-Mail ansehen» bzw. «Schreiben ansehen», wenn
      Shareomat sie erzeugt hat, sonst «von Hand eingetragen, kein Dokument in Shareomat».
      «Mitteilung zurücknehmen» entfernt nur den Eintrag (als Korrektur im Verlauf); das
      Dokument bleibt unter Dokumente, und die Mitteilung kann neu gesendet werden. Datum und
      Versandart werden nicht mehr direkt geändert: zurücknehmen und neu senden. Die Zustimmung
      wird weiterhin von Hand erfasst und korrigiert.
+   * Bei einer Version «mit Zustimmung aller» bittet der Text um Zustimmung (Platzhalter
+     `{zustimmung_bitte}` der Vorlage «Vertragsmitteilung»): per E-Mail um eine kurze Antwort, als
+     Brief um die Unterschrift; der Brief erhält dafür eine Zeile «Ort, Datum / Unterschrift». Bei
+     anderen Versionen bleibt der Platzhalter leer. Eine selbst gespeicherte Vorlage ohne den
+     Platzhalter bleibt unverändert (Nachtrag 04.12.2026).
 
 ## Was nicht vollständig gesichert ist
 

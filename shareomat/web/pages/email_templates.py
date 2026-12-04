@@ -111,7 +111,9 @@ def _example_values(ctx: RequestContext, kind: str) -> dict[str, str]:
         return welcome_values(common, contract_version=5, contract_valid_from=date(2027, 1, 1),
                               joined_at=date(2027, 1, 1))
     if kind == "contract_notice":
-        return contract_notice_values(common, contract_version=5, contract_valid_from=date(2027, 1, 1))
+        # The example shows a version "with consent of all", so the consent request is visible.
+        return contract_notice_values(common, contract_version=5, contract_valid_from=date(2027, 1, 1),
+                                      consent_based=True)
     if kind == "cancellation":
         return cancellation_values(common, _example_document(kind))
     if kind == "reminder":

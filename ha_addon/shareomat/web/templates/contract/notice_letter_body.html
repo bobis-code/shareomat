@@ -6,4 +6,11 @@
   <p>{% if version.representative_city %}{{ version.representative_city }}, {% endif %}{{ notice_date.strftime('%d.%m.%Y') }}</p>
   <h3>{{ subject }}</h3>
   <div style="white-space:pre-wrap">{{ body }}</div>
+  {% if version.consent_based %}
+  {#- Version "with consent of all": room for the member's signed consent (the text asks for it). -#}
+  <div style="margin-top:2.5rem">
+    <p><strong>Zustimmung zur Fassung Version {{ version.version }}</strong>{% if version.valid_from %}, gültig ab {{ version.valid_from.strftime('%d.%m.%Y') }}{% endif %}</p>
+    <p style="margin-top:2.2rem">Ort, Datum: ______________________________ &nbsp; Unterschrift: ______________________________</p>
+  </div>
+  {% endif %}
 </div>

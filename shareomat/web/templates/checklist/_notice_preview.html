@@ -1,0 +1,60 @@
+{#- Preview of a contract notice (e-mail or letter) with Senden / Test: shared by Checkliste and the Beitritt page.
+    Needs preview, email, batch_version, token, change_url, local_today. -#}
+{% from "contract/_macros.html" import back with context %}
+  <div class="info-box"><strong>Vorschau — noch nichts gesendet.</strong> {{ preview.method_label }}
+    · {{ 'heute' if preview.day == local_today else preview.day.strftime('%d.%m.%Y') }}
+    {% if not email %}<br>«Senden» erstellt die Schreiben (Text und Vertrag) zum Ausdrucken, legt sie unter Dokumente ab
+      und trägt die Mitteilung ein.{% endif %}</div>
+  {% if preview.error %}<div class="error-box">{{ preview.error }}</div>{% endif %}
+  {% if email and preview.problems %}
+  <div class="error-box"><strong>E-Mail-Versand nicht eingerichtet:</strong>
+    <ul style="margin:.3rem 0 0 1.2rem">{% for p in preview.problems %}<li>{{ p }}</li>{% endfor %}</ul>
+    Einrichten unter System → Verbindungen (E-Mail-Versand bzw. «Absender je LEG») oder in den Add-on-Optionen, Abschnitt smtp.</div>
+  {% endif %}
+  {% for d in preview.drafts %}
+  {% if d.refusal %}
+  <div class="notice-warn" style="margin:10px 0 0">{{ d.participant_label }}: wird nicht {{ 'gesendet' if email else 'erstellt' }} — {{ d.refusal }}</div>
+  {% else %}
+  <div class="ck-sub" style="margin:12px 0 0">
+    <div class="table-wrap"><table>
+      <tbody>
+        {% if email %}<tr><th style="width:8rem">Von</th><td>{{ mail_sender() }}</td></tr>{% endif %}
+        <tr><th style="width:8rem">An</th><td style="white-space:pre-line">{{ d.to }}</td></tr>
+        <tr><th>Betreff</th><td>{{ d.subject }}</td></tr>
+        <tr><th>{{ 'Anhang' if email else 'Schreiben' }}</th>
+          <td><a target="_blank" rel="noopener" href="{{ url_for('checklist', suffix='/notice-pdf') }}?t={{ token }}&a={{ d.assignment_id }}">
+            {{ d.attachment_name if email else 'Schreiben mit Vertrag als PDF' }}</a> <span class="ts">— bitte öffnen und prüfen</span></td></tr>
+      </tbody>
+    </table></div>
+    <pre style="white-space:pre-wrap;font-family:inherit;background:#f6f6f6;padding:12px;border-radius:6px;margin:8px 0 0">{{ d.body }}</pre>
+  </div>
+  {% endif %}
+  {% endfor %}
+  {% if preview.ready and not (email and preview.problems) %}
+  <form method="post" action="{{ url_for('checklist', suffix='/batch') }}" class="actions-row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="kind" value="notice">
+    <input type="hidden" name="version_id" value="{{ batch_version.id if batch_version else '' }}">
+    <input type="hidden" name="token" value="{{ token }}">{{ back() }}
+    {% if preview.participant %}<input type="hidden" name="p" value="{{ preview.participant }}">{% endif %}
+    <button type="submit" name="step" value="send">Senden ({{ preview.ready|length }})</button>
+    <a class="btn btn-muted" href="{{ change_url }}">Auswahl ändern</a>
+  </form>
+  {% if email %}
+  <form method="post" action="{{ url_for('checklist', suffix='/batch') }}" class="actions-row" style="flex-wrap:wrap;align-items:center">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="kind" value="notice">
+    <input type="hidden" name="version_id" value="{{ batch_version.id if batch_version else '' }}">
+    <input type="hidden" name="token" value="{{ token }}">{{ back() }}
+    {% if preview.participant %}<input type="hidden" name="p" value="{{ preview.participant }}">{% endif %}
+    <label for="to_address" style="margin:0">Test an</label>
+    <input type="email" id="to_address" name="to_address" required maxlength="254" list="test_addresses"
+           placeholder="name@example.ch" style="padding:6px 8px;border:1px solid #ddd;border-radius:4px">
+    <datalist id="test_addresses">{% for a in preview.suggestions %}<option value="{{ a }}">{% endfor %}</datalist>
+    <button type="submit" name="step" value="test" class="btn-secondary">Test an mich senden</button>
+  </form>
+  <p class="ts">Der Test schickt die erste E-Mail der Vorschau mit «[TEST]» an diese Adresse. Nichts wird eingetragen.</p>
+  {% endif %}
+  {% else %}
+  <div class="actions-row"><a class="btn btn-muted" href="{{ change_url }}">Auswahl ändern</a></div>
+  {% endif %}

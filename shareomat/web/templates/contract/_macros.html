@@ -3,6 +3,10 @@
 {% if return_to_checklist %}
 <input type="hidden" name="return_to" value="checklist">
 <input type="hidden" name="return_participant" value="{{ selected_id }}">
+<input type="hidden" name="return_month" value="{{ month_value }}">
+{% elif return_to_declaration %}
+<input type="hidden" name="return_to" value="declaration">
+<input type="hidden" name="return_assignment" value="{{ assignment.id }}">
 {% endif %}
 {%- endmacro %}
 {% macro paperless_fields(prefix, number=None, asn=None) -%}

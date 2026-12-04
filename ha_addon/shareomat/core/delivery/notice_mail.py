@@ -41,7 +41,7 @@ from pathlib import Path
 from shareomat.config import SmtpConfig
 from shareomat.core.delivery.mail import Attachment, MailError, OutgoingMail, SentMail, send_mail
 from shareomat.core.delivery.pdf import render_pdf
-from shareomat.core.email_templates import common_values, contract_notice_values, fill_template
+from shareomat.core.email_templates import common_values, contract_notice_values, fill_template, tidy_paragraphs
 from shareomat.database.community import get_community
 from shareomat.database.contract_notices import (
     ContractNoticeError,
@@ -112,14 +112,17 @@ def _address_lines(participant) -> str:
     return "\n".join(line.strip() for line in lines if line and line.strip())
 
 
-def _text(db_path: Path, version: ContractVersion, participant_label: str) -> tuple[str, str]:
+def _text(db_path: Path, version: ContractVersion, participant_label: str, method: str) -> tuple[str, str]:
     community = get_community(db_path)
     common = common_values(community.name if community else "", version.representative_name,
                            version.representative_email, participant_label)
     template = get_email_template(db_path, "contract_notice")
-    return fill_template(template.subject, template.body,
-                         contract_notice_values(common, contract_version=version.version,
-                                                contract_valid_from=version.valid_from))
+    subject, body = fill_template(template.subject, template.body,
+                                  contract_notice_values(common, contract_version=version.version,
+                                                         contract_valid_from=version.valid_from,
+                                                         consent_based=version.consent_based,
+                                                         by_email=method == NOTICE_METHOD_EMAIL))
+    return subject, tidy_paragraphs(body)
 
 
 def _draft(db_path: Path, assignment_id: int, version: ContractVersion, method: str, notice_date: date) -> NoticeDraft:
@@ -128,7 +131,7 @@ def _draft(db_path: Path, assignment_id: int, version: ContractVersion, method: 
     if assignment is None or participant is None:
         return NoticeDraft(assignment_id, f"Zuordnung {assignment_id}", "", method, notice_date, "", "", "", "",
                            refusal="nicht gefunden")
-    subject, body = _text(db_path, version, participant.label)
+    subject, body = _text(db_path, version, participant.label, method)
     refusal = ""
     if method == NOTICE_METHOD_EMAIL:
         to = (participant.email or "").strip()

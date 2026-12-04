@@ -129,6 +129,8 @@ _CONTRACT_NOTICE_BODY = """Guten Tag {name}
 
 Der Gesellschaftsvertrag der {gemeinschaft} gilt ab {vertrag_gueltig_ab} in einer neuen Fassung (Version {vertrag_version}). Im Anhang finden Sie den vollständigen Vertrag.
 
+{zustimmung_bitte}
+
 Bei Fragen erreichen Sie uns unter {vertreter_email}.
 
 """ + _SIGNATURE
@@ -157,6 +159,8 @@ TEMPLATE_SPECS: dict[str, TemplateSpec] = {
             placeholders=_COMMON + (
                 ("vertrag_version", "Nummer der neuen Vertragsversion"),
                 ("vertrag_gueltig_ab", "Neue Version gültig ab"),
+                ("zustimmung_bitte", "Nur bei Versionen «mit Zustimmung aller»: die Bitte, der neuen Fassung "
+                                     "zuzustimmen (E-Mail: per Antwort, Brief: mit Unterschrift); sonst leer"),
             ),
             default_subject="{gemeinschaft}: Gesellschaftsvertrag Version {vertrag_version}, gültig ab {vertrag_gueltig_ab}",
             default_body=_CONTRACT_NOTICE_BODY,
@@ -316,14 +320,34 @@ def welcome_values(common: dict[str, str], *, contract_version: int | None, cont
     }
 
 
-def contract_notice_values(common: dict[str, str], *, contract_version: int,
-                           contract_valid_from: date | None) -> dict[str, str]:
-    """Values of the "contract_notice" template for one new contract version."""
+CONSENT_REQUEST_EMAIL = ("Diese Fassung gilt mit der Zustimmung aller Gesellschafter. Bitte bestätigen Sie Ihre "
+                         "Zustimmung mit einer kurzen Antwort auf diese E-Mail.")
+CONSENT_REQUEST_LETTER = ("Diese Fassung gilt mit der Zustimmung aller Gesellschafter. Bitte bestätigen Sie Ihre "
+                          "Zustimmung mit Ihrer Unterschrift auf diesem Schreiben.")
+
+
+def contract_notice_values(common: dict[str, str], *, contract_version: int, contract_valid_from: date | None,
+                           consent_based: bool = False, by_email: bool = True) -> dict[str, str]:
+    """Values of the "contract_notice" template for one new contract version.
+
+    {zustimmung_bitte} asks for consent only for a version published "with
+    consent of all" (its billing needs each member's consent); otherwise empty.
+    """
+    request = ""
+    if consent_based:
+        request = CONSENT_REQUEST_EMAIL if by_email else CONSENT_REQUEST_LETTER
     return {
         **common,
         "vertrag_version": str(contract_version),
         "vertrag_gueltig_ab": _date(contract_valid_from),
+        "zustimmung_bitte": request,
     }
+
+
+def tidy_paragraphs(body: str) -> str:
+    """No empty paragraphs left by an empty placeholder: at most one blank line in a row, no trailing blanks."""
+    text = "\n".join(line.rstrip() for line in body.split("\n"))
+    return re.sub(r"\n{3,}", "\n\n", text)
 
 
 def _period(doc: BillingDocument) -> str:

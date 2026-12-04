@@ -2,7 +2,7 @@
 {% block title %}Beitritt{% endblock %}
 {% block heading %}Beitritt — {{ participant.label }}{% endblock %}
 {% block content %}
-{% from "contract/_macros.html" import paperless_fields, paperless_ref with context %}
+{% from "contract/_macros.html" import back, paperless_fields, paperless_ref with context %}
 {% set base = '/participants/' ~ assignment.id %}
 {% if issues %}
 <div class="card">
@@ -60,7 +60,7 @@
   <h2>Erfassen und korrigieren</h2>
   {% if not assignment.declaration_issued_at and not assignment.accepted_at %}
   <form class="form-card" method="post" action="{{ url_for('contract', suffix=base ~ '/issue') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{{ back() }}
     <div class="field"><label>Beitrittserklärung ausgestellt am</label><input type="date" name="issued_at"></div>
     <button type="submit" class="btn-secondary">Als ausgestellt erfassen</button>
   </form>
@@ -69,7 +69,7 @@
   {% if not assignment.accepted_at %}
   <form class="form-card" method="post" enctype="multipart/form-data"
         action="{{ url_for('contract', suffix=base ~ '/confirm') }}" style="margin-top:12px">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{{ back() }}
     <div class="field"><label>Unterschrieben am</label><input type="date" name="signed_at" required max="{{ today.isoformat() }}"></div>
     <div class="field"><label>Unterzeichnet von (Name)</label><input type="text" name="signed_by" required value="{{ participant.label }}"></div>
     <div class="field"><label>Art der Zustimmung</label>
@@ -97,10 +97,19 @@
   {% set a = assignment %}
   {% include "contract/notice_forms.html" %}
   {% endif %}
+  {% if notice_preview %}
+  {% set preview = notice_preview %}
+  {% set email = preview.method == 'email' %}
+  {% set change_url = url_for('contract', suffix=base ~ '/declaration') %}
+  <div class="ck-sub" id="sammel" style="margin-top:12px">
+    <h3>Vertragsmitteilung — Vertrag v{{ batch_version.version }}{% if batch_version.valid_from %}, gültig ab {{ batch_version.valid_from.strftime('%d.%m.%Y') }}{% endif %}</h3>
+    {% include "checklist/_notice_preview.html" %}
+  </div>
+  {% endif %}
 
   {% if not assignment.vnb_notified_at %}
   <form class="form-card" method="post" action="{{ url_for('contract', suffix=base ~ '/vnb-notified') }}" style="margin-top:12px">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{{ back() }}
     <div class="field"><label>Beim Netzbetreiber gemeldet am</label><input type="date" name="vnb_notified_at" required></div>
     {{ paperless_fields('') }}
     <button type="submit" class="btn-secondary">Meldung erfassen</button>
@@ -108,7 +117,7 @@
   {% endif %}
   {% if not assignment.vnb_confirmed_at %}
   <form class="form-card" method="post" action="{{ url_for('contract', suffix=base ~ '/vnb-confirmed') }}" style="margin-top:12px">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{{ back() }}
     <div class="field"><label>Bestätigung des Netzbetreibers am</label><input type="date" name="vnb_confirmed_at" required max="{{ today.isoformat() }}"></div>
     <div class="field"><label>Bestätigter Beginn (Monatserster)</label><input type="date" name="effective_start_at" required
            value="{{ assignment.joined_at.isoformat() if assignment.joined_at else '' }}"></div>
@@ -122,7 +131,7 @@
   <details style="margin-top:12px">
     <summary class="btn-small btn-danger" style="display:inline-block;cursor:pointer">Austritt erfassen</summary>
     <form class="form-card" method="post" action="{{ url_for('contract', suffix=base ~ '/depart') }}" style="margin-top:8px">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{{ back() }}
       <div class="field"><label>Austritt per (Monatsletzter)</label><input type="date" name="end_date" required></div>
       <div class="field"><label>Grund</label><input type="text" name="exit_reason" required maxlength="200" placeholder="Kündigung, Wegzug, Verkauf, …"></div>
       <button type="submit" class="btn-small btn-danger">Austritt bestätigen</button>
