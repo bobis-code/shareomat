@@ -38,6 +38,7 @@ Verhältnis zu anderen ADRs:
    Nummer aus einer anderen LEG ergibt «nicht gefunden».
 3. **LEG-Auswahl oben**, sobald es mehr als eine LEG gibt. Sie zeigt nur die LEGs, die der
    angemeldete Benutzer öffnen darf, und führt beim Wechsel auf dieselbe Seite der anderen LEG.
+   *Ersetzt durch ADR-0032 Punkt 6 (05.12.2026): Die Auswahl erscheint auch mit einer LEG.*
 4. **Seite «LEGs»** (System): LEG anlegen, archivieren und zurückholen.
    * Die Kennung (`leg-0001`, `leg-0002`, …) vergibt Shareomat. Sie wird nie wiederverwendet, auch
      nicht nach dem Löschen einer LEG (fortlaufende Nummer der Datenbank).

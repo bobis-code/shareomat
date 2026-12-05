@@ -30,9 +30,9 @@ def test_dashboard_has_no_tiles_of_the_removed_csv_run() -> None:
     get_state().update(status="ok")
 
     html = dashboard.handle_get(_ctx())
-    for gone in ("Messdaten im Eingang", "Berichte", "Letzter Lauf", "Lauf starten", "Automatik"):
+    for gone in ("Messdaten im Eingang", "Berichte", "Letzter Lauf", "Lauf starten"):
         assert gone not in html, gone
-    assert "Abrechnungen" in html
+    assert "Übersicht" in html
 
 
 def test_dashboard_shows_startup_warnings() -> None:
@@ -45,10 +45,10 @@ def test_dashboard_shows_startup_warnings() -> None:
     assert "MQTT is enabled" in html
 
 
-def test_dashboard_without_db_shows_zero_counts() -> None:
+def test_dashboard_without_db_shows_the_service_state() -> None:
     """No database registered yet (never happens in practice, but must not crash)."""
     state = get_state()
     state.update(status="starting")
 
     html = dashboard.handle_get(_ctx())
-    assert "0 / 0 aktiv" in html
+    assert "Shareomat<small>startet</small>" in html and "Energie der Gemeinschaft" not in html

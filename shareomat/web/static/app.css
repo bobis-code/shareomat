@@ -574,3 +574,195 @@ textarea.mail-body { width: 100%; padding: 8px 10px; border: 1px solid #ddd; bor
 
 /* «Nur lesen» in a LEG (ADR-0020): forms that change something are not shown; the server refuses them anyway. */
 .readonly-leg main form[method="post"] { display: none; }
+
+/* ── Start page as a status page (ADR-0032) ─────────────────────────────── */
+.ov2 { --todo: #c2410c; --todo-bg: #fff7ed; --todo-line: #fed7aa; --wait: #2563eb; --wait-bg: #eff6ff;
+  --wait-line: #bfdbfe; --ok2: #15803d; --ok-bg: #f0fdf4; --err: #b91c1c; --err-bg: #fef2f2; --err-line: #fecaca;
+  --idle: #64748b; --idle-bg: #f1f5f9; --line: #e2e8f0; --ink: #0f172a; --ink2: #475569;
+  max-width: 1280px; font-size: 15px; color: var(--ink); }
+.ov2 .ic { width: 20px; height: 20px; flex-shrink: 0; vertical-align: middle; }
+.ov2 h3 { font-size: 1rem; font-weight: 650; margin-bottom: 2px; }
+.ov2 p { line-height: 1.5; }
+.ov2 .t-todo { color: var(--todo); } .ov2 .t-wait { color: var(--wait); } .ov2 .t-ok { color: var(--ok2); }
+.ov2 .t-idle { color: var(--idle); } .ov2 .t-error { color: var(--err); }
+.ov2-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ov2-gap { margin-top: 16px; }
+.ov2-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: -12px 0 16px; flex-wrap: wrap; }
+.ov2-sub { color: var(--ink2); }
+.ov2-refresh { display: inline-flex; align-items: center; gap: 6px; color: var(--ink2); text-decoration: none; font-size: .85rem;
+  padding: 6px 10px; border-radius: 8px; }
+.ov2-refresh:hover { background: #fff; }
+.ov2-refresh .ic { width: 16px; height: 16px; }
+.ov2-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 22px 24px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+.ov2-h { font-size: 1.1rem; font-weight: 700; margin-bottom: 16px; color: var(--ink); }
+.ov2-meta { color: var(--ink2); font-size: .88rem; }
+.ov2-fine { color: var(--idle); font-size: .8rem; margin-top: 12px; }
+.ov2-plain { margin: 0 0 14px 18px; }
+.ov2-empty { color: var(--ink2); padding: 8px 0; }
+
+/* summary */
+.ov2-summary { display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; }
+.ov2-summary-main { display: flex; align-items: center; gap: 16px; }
+.ov2-badge-icon { width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; flex-shrink: 0; }
+.ov2-badge-icon .ic { width: 28px; height: 28px; }
+.ov2-badge-icon.st-todo { background: var(--todo-bg); color: var(--todo); }
+.ov2-badge-icon.st-error { background: var(--err-bg); color: var(--err); }
+.ov2-badge-icon.st-ok { background: var(--ok-bg); color: var(--ok2); }
+.ov2-summary-title { font-size: 1.35rem; font-weight: 700; margin: 0 0 2px; color: var(--ink); }
+.ov2-summary p { color: var(--ink2); }
+.ov2-counters { display: flex; }
+.ov2-counters > div { padding: 0 28px; border-left: 1px solid var(--line); min-width: 150px; }
+.ov2-counters dt { font-size: .8rem; color: var(--ink2); margin-bottom: 4px; }
+.ov2-counters dd { font-size: 2rem; font-weight: 750; line-height: 1.1; }
+.ov2-counters dd.ov2-dd-small { font-size: 1.15rem; display: flex; align-items: center; gap: 6px; padding-top: 6px; }
+
+/* tasks */
+.ov2-tasks { display: grid; gap: 12px; }
+.ov2-task { display: grid; grid-template-columns: 40px 1fr auto; gap: 14px; align-items: start; padding: 18px; border-radius: 12px; border: 1px solid; }
+.ov2-task.st-todo { background: var(--todo-bg); border-color: var(--todo-line); }
+.ov2-task.st-todo .ov2-task-icon { color: var(--todo); }
+.ov2-task.st-error { background: var(--err-bg); border-color: var(--err-line); }
+.ov2-task.st-error .ov2-task-icon { color: var(--err); }
+.ov2-task-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: #fff; }
+.ov2-task-icon.st-wait { background: var(--wait-bg); color: var(--wait); }
+.ov2-task-body p { color: var(--ink2); }
+.ov2-progress { height: 8px; border-radius: 99px; background: #fde2c8; margin: 12px 0 4px; overflow: hidden; max-width: 420px; }
+.ov2-progress span { display: block; height: 100%; background: var(--todo); }
+.ov2-progress-label { font-size: .82rem; font-weight: 600; color: var(--todo) !important; }
+.ov2-why { font-size: .86rem; margin-top: 8px; }
+.ov2-btn { display: inline-flex; align-items: center; gap: 6px; background: var(--accent); color: #fff; text-decoration: none;
+  padding: 11px 18px; border-radius: 10px; font-weight: 600; font-size: .92rem; white-space: nowrap; align-self: center; }
+.ov2-btn:hover { background: var(--accent-dark); }
+.ov2-btn .ic { width: 16px; height: 16px; }
+
+/* areas */
+.ov2-areas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+.ov2-area { text-decoration: none; color: inherit; display: flex; flex-direction: column; gap: 4px; padding: 18px 20px; }
+.ov2-area:hover { border-color: #cbd5e1; box-shadow: 0 6px 18px rgba(15,23,42,.08); }
+.ov2-area-top { display: flex; justify-content: space-between; align-items: center; color: var(--ink2); font-size: .85rem; margin-bottom: 6px; }
+.ov2-area-top .ic { color: #94a3b8; }
+.ov2-area strong { font-size: 1.3rem; font-weight: 700; line-height: 1.25; }
+.ov2-area p { color: var(--ink2); font-size: .88rem; }
+.ov2-area .ov2-flag { display: flex; align-items: center; gap: 6px; font-size: .84rem; color: var(--todo); margin-top: 4px; }
+.ov2-flag .ic { width: 16px; height: 16px; }
+
+/* monthly closing */
+.ov2-month-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.ov2-month-head .ov2-h { margin-bottom: 2px; }
+.ov2-pill { font-size: .8rem; font-weight: 600; padding: 4px 12px; border-radius: 99px; white-space: nowrap; }
+.ov2-pill.st-wait { background: var(--wait-bg); color: var(--wait); }
+.ov2-pill.st-todo { background: var(--todo-bg); color: var(--todo); }
+.ov2-pill.st-ok { background: var(--ok-bg); color: var(--ok2); }
+.ov2-pill.st-idle { background: var(--idle-bg); color: var(--idle); }
+.ov2-steps { list-style: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 26px 0 20px; }
+.ov2-steps li { position: relative; text-align: center; font-size: .86rem; color: var(--ink2); padding-top: 50px; }
+.ov2-steps li > span { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 40px; height: 40px; border-radius: 50%;
+  display: grid; place-items: center; background: #fff; border: 2px solid #cbd5e1; font-weight: 700; color: var(--idle); z-index: 1; }
+.ov2-steps li > span .ic { width: 18px; height: 18px; }
+.ov2-steps li::before { content: ""; position: absolute; top: 19px; left: -50%; width: 100%; height: 3px; background: #e2e8f0; }
+.ov2-steps li:first-child::before { display: none; }
+.ov2-steps li.step-done { color: var(--ink); }
+.ov2-steps li.step-done > span { background: var(--ok2); border-color: var(--ok2); color: #fff; }
+.ov2-steps li.step-done + li::before { background: var(--ok2); }
+.ov2-steps li.step-wait { color: var(--wait); font-weight: 700; }
+.ov2-steps li.step-wait > span { border-color: var(--wait); color: var(--wait); box-shadow: 0 0 0 5px var(--wait-bg); }
+.ov2-steps li.step-todo { color: var(--todo); font-weight: 700; }
+.ov2-steps li.step-todo > span { border-color: var(--todo); color: var(--todo); box-shadow: 0 0 0 5px var(--todo-bg); }
+.ov2-hint { display: flex; gap: 12px; background: var(--idle-bg); border-radius: 10px; padding: 12px 14px; }
+.ov2-hint p { font-size: .9rem; color: var(--ink2); }
+.ov2-hint strong { color: var(--ink); }
+.ov2-next-month { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line);
+  text-decoration: none; color: inherit; }
+.ov2-next-month-only { margin-top: 0; padding-top: 0; border-top: 0; }
+.ov2-next-month > div { flex: 1; }
+.ov2-next-month p { color: var(--ink2); font-size: .88rem; }
+.ov2-next-month > .ic { color: var(--idle); }
+
+/* waiting | dates */
+.ov2-cols { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.ov2-cols-one { grid-template-columns: 1fr; }
+.ov2-wait { display: grid; grid-template-columns: 40px 1fr; gap: 14px; padding: 14px 0; border-top: 1px solid var(--line); }
+.ov2-h + .ov2-wait { border-top: 0; padding-top: 0; }
+.ov2-wait:last-child { padding-bottom: 0; }
+.ov2-wait p { color: var(--ink2); font-size: .9rem; }
+.ov2-dates { list-style: none; display: grid; gap: 12px; }
+.ov2-dates li { display: flex; gap: 14px; align-items: center; }
+.ov2-date { width: 48px; height: 52px; border-radius: 10px; border: 1px solid var(--line); display: grid; place-items: center;
+  align-content: center; font-size: .7rem; text-transform: uppercase; color: var(--ink2); line-height: 1.1; flex-shrink: 0; }
+.ov2-date b { font-size: 1.2rem; color: var(--ink); }
+.ov2-dates strong { font-size: .95rem; }
+.ov2-dates p { font-size: .82rem; color: var(--ink2); }
+
+/* system */
+.ov2-system { padding: 16px 20px; }
+.ov2-system summary { list-style: none; display: grid; grid-template-columns: 24px 1fr 20px; gap: 12px; align-items: center; cursor: pointer; }
+.ov2-system summary::-webkit-details-marker { display: none; }
+.ov2-system summary p { font-size: .84rem; color: var(--ink2); }
+.ov2-system[open] .ov2-chev { transform: rotate(180deg); }
+.ov2-chev { color: var(--idle); }
+.ov2-system ul { list-style: none; margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 8px; }
+.ov2-system li { display: grid; grid-template-columns: 24px 1fr auto; gap: 12px; align-items: center; font-size: .9rem; }
+.ov2-system li small { color: var(--ink2); font-size: .82rem; text-align: right; }
+
+/* LEG selector in the top bar: always visible, also with one LEG (ADR-0032) */
+.topbar-legs { display: flex; align-items: center; gap: 8px; margin-left: auto; color: #cbd5e1; font-size: .85rem; position: relative; flex-shrink: 0; }
+.topbar-legs + .topbar-account { margin-left: 0; }
+.topbar-legs summary { list-style: none; cursor: pointer; background: rgba(255,255,255,.1); color: #fff;
+  border: 1px solid rgba(255,255,255,.25); border-radius: 8px; padding: 6px 12px; font-weight: 600; font-size: .9rem;
+  max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar-legs summary::-webkit-details-marker { display: none; }
+.topbar-legs summary::after { content: " ▾"; color: #cbd5e1; }
+.topbar-legs ul { position: absolute; right: 0; top: 42px; background: #fff; border-radius: 8px; list-style: none;
+  box-shadow: 0 8px 24px rgba(0,0,0,.2); min-width: 260px; padding: 6px; z-index: 40; }
+.topbar-legs li a { display: block; padding: 8px 10px; border-radius: 6px; color: var(--text); text-decoration: none; }
+.topbar-legs li a:hover { background: #f1f5f9; }
+.topbar-legs li a[aria-current] { background: #eff6ff; font-weight: 600; }
+.topbar-legs li.topbar-legs-all a { color: var(--accent); border-top: 1px solid var(--border); border-radius: 0; margin-top: 4px; }
+/* Medium screens: menu, LEG selector and account must fit in one row without hiding a menu group.
+   Step by step: short group names, then the words «LEG aktiv:» and the user name only for screen
+   readers, then the group icons. Below 721px the phone layout above takes over. */
+@media (min-width: 721px) and (max-width: 1600px) {
+  .topnav-label { display: none; }
+  .topnav-short { display: inline; }
+}
+@media (min-width: 721px) and (max-width: 1460px) {
+  .topbar { gap: 12px; }
+  .topbar-legs > span, .topbar-user span { position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; }
+  .topbar-legs summary { max-width: 200px; }
+}
+@media (min-width: 721px) and (max-width: 1270px) {
+  .topnav-tab .nav-icon { display: none; }
+  .topnav-tab { padding: 8px 11px; }
+}
+@media (min-width: 721px) and (max-width: 1050px) {
+  /* Too narrow for one row: the menu groups get a second row of their own. */
+  .topbar { flex-wrap: wrap; row-gap: 6px; }
+  .topnav { order: 3; flex-basis: 100%; }
+}
+
+@media (max-width: 1150px) {
+  .ov2-areas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ov2-cols { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .ov2-head { margin-top: -8px; }
+  .ov2-card { padding: 16px; border-radius: 12px; }
+  .ov2-summary { flex-direction: column; align-items: stretch; gap: 16px; }
+  .ov2-counters { border-top: 1px solid var(--line); padding-top: 14px; }
+  .ov2-counters > div { padding: 0 10px; min-width: 0; flex: 1; }
+  .ov2-counters > div:first-child { border-left: 0; padding-left: 0; }
+  .ov2-counters dd { font-size: 1.5rem; }
+  .ov2-counters dd.ov2-dd-small { font-size: .95rem; }
+  .ov2-areas { gap: 10px; }
+  .ov2-area { padding: 14px; }
+  .ov2-area strong { font-size: 1.05rem; }
+  .ov2-task { grid-template-columns: 40px 1fr; padding: 14px; }
+  .ov2-task .ov2-btn { grid-column: 1 / -1; justify-content: center; }
+  .ov2-steps { grid-template-columns: 1fr; margin: 18px 0 14px; }
+  .ov2-steps li { text-align: left; font-size: .92rem; padding: 0 0 0 48px; min-height: 44px; display: flex; align-items: center; }
+  .ov2-steps li > span { width: 32px; height: 32px; font-size: .8rem; left: 16px; top: 6px; }
+  .ov2-steps li::before { top: -50%; left: 15px; width: 3px; height: 100%; }
+  .topbar-legs > span { display: none; }
+  .topbar-legs summary { max-width: 150px; }
+}

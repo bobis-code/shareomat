@@ -15,14 +15,19 @@
     {% endfor %}
   </nav>
   {% if legs %}
+  {# Always shown, also with one LEG: you always see where you work (ADR-0032). With one LEG the
+     addresses stay without /leg/<key> (ADR-0017). #}
   <nav class="topbar-legs" aria-label="LEG wählen">
+    <span>LEG aktiv:</span>
     <details>
-      <summary>{% for leg in legs %}{% if leg.key == current_leg_key %}{{ leg.name }}{% endif %}{% endfor %}</summary>
+      {% set active_leg = (legs | selectattr('key', 'equalto', current_leg_key) | list | first) if current_leg_key else none %}
+      <summary title="LEG aktiv: {{ active_leg.name if active_leg else '' }}">{{ active_leg.name if active_leg else '' }}</summary>
       <ul>
         {% for leg in legs %}
-        <li><a href="{{ ctx.ingress_path }}/leg/{{ leg.key }}{{ leg_switch_path }}"
+        <li><a href="{{ ctx.ingress_path }}{% if legs|length > 1 %}/leg/{{ leg.key }}{% endif %}{{ leg_switch_path }}"
                {% if leg.key == current_leg_key %}aria-current="true"{% endif %}>{{ leg.name }}</a></li>
         {% endfor %}
+        {% if may_manage_legs %}<li class="topbar-legs-all"><a href="{{ url_for('legs') }}">Alle LEGs verwalten …</a></li>{% endif %}
       </ul>
     </details>
   </nav>

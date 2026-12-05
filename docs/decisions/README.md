@@ -145,6 +145,10 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
   Automatik je LEG: ein unabhängiger Schalter pro Schritt (Entwurf, Belege, E-Mail aus/Test/echt),
   Freigabe von Hand; hält sich bei Fehlern, Wiederherstellung und Kopien an; ersetzt ADR-0011 Punkt 3
   für Rechnungen und Gutschriften
+* [ADR-0032](ADR-0032-startseite-als-statusseite.md) —
+  Startseite als Statusseite (was zu tun ist, was wartet, Monatsabschluss, System); rechnet nichts
+  selbst; LEG-Auswahl oben auch mit einer LEG (ersetzt ADR-0017 Punkt 3); Energiekarte erst mit
+  gespeicherten Tageswerten
 
 ## Verbindlichkeit
 

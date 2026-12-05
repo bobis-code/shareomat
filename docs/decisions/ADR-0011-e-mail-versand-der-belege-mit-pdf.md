@@ -5,6 +5,15 @@
 Vorgeschlagen (23.11.2026). Gebaut, aber erst nach dem Test am echten Add-on (Test-E-Mail,
 Muster-PDF scannen) im Einsatz.
 
+Stand am echten Add-on:
+
+* 27.11.2026: Versand eingerichtet, «Test senden» erfolgreich.
+* 05.12.2026 (0.6.58): erste echte Vertragsmitteilung (neue Vertragsversion) per E-Mail an
+  einen Teilnehmer versendet. Die eingegangene E-Mail hat der Benutzer durchgesehen, die erste
+  Durchsicht ist in Ordnung. Den nächsten Versand prüft er nochmals.
+* Offen: QR-Teil der Muster-Rechnung scannen (siehe «Was nicht vollständig gesichert ist»).
+  Bis dahin bleibt der Status «Vorgeschlagen».
+
 ## Kontext
 
 * Bisher erzeugte Shareomat Belege nur als Druckseite. Das PDF entstand im Browser

@@ -106,7 +106,8 @@ class OpenVersionTask:
 
     version: object
     kind: str            # "notice" | "consent"
-    assignments: list
+    assignments: list    # the open ones
+    total: int = 0       # all members who need it for this version (open + done)
 
 
 @dataclass
@@ -210,13 +211,15 @@ def _needs_notice(assignment, membership_rows: list) -> bool:
     return bool(earlier)
 
 
-def _notice_point(rows: list, relevant: dict[int, object], tasks: dict) -> Point:
+def _notice_point(rows: list, relevant: dict[int, object], tasks: dict, needed: dict) -> Point:
     texts, state = [], NOT_NEEDED
     for a in sorted(rows, key=lambda r: r.version_number or 0):
         version = relevant.get(a.contract_version_id)
         if version is None or not _needs_notice(a, rows):
             continue
+        needed[(version.id, "notice")] = needed.get((version.id, "notice"), 0) + 1
         if version.consent_based:
+            needed[(version.id, "consent")] = needed.get((version.id, "consent"), 0) + 1
             if a.consent_at is None:
                 texts.append(f"Zustimmung zu v{version.version} fehlt")
                 state = OPEN
@@ -331,7 +334,7 @@ def build_checklist(db_path: Path, *, month: date | None = None, today: date | N
         rows_by_membership.setdefault(a.membership_id, []).append(a)
     resolver = EligibilityResolver(db_path)
 
-    rows, tasks = [], {}
+    rows, tasks, needed = [], {}, {}
     for p in list_participants(db_path):
         own_meters = [m for m in meters if m.participant_id == p.participant_id]
         membership, departed = _current_membership(memberships_by_participant.get(p.participant_id, []), today)
@@ -341,7 +344,7 @@ def build_checklist(db_path: Path, *, month: date | None = None, today: date | N
             "meters": _meter_point(own_meters, today),
             "contract": _contract_point(membership, member_rows, set(relevant)),
             "vnb": _vnb_point(membership),
-            "notice": _notice_point(member_rows, relevant, tasks) if not departed else Point(NOT_NEEDED),
+            "notice": _notice_point(member_rows, relevant, tasks, needed) if not departed else Point(NOT_NEEDED),
             "billing": _billing_point(p.participant_id, own_meters, resolver, first, last),
         }
         if not p.active:
@@ -357,7 +360,8 @@ def build_checklist(db_path: Path, *, month: date | None = None, today: date | N
         rows.append(ParticipantRow(participant=p, membership=membership, assignments=member_rows,
                                    meters=own_meters, points=points, open_items=open_items, departed=departed))
 
-    version_tasks = [OpenVersionTask(version=relevant[vid], kind=kind, assignments=items)
+    version_tasks = [OpenVersionTask(version=relevant[vid], kind=kind, assignments=items,
+                                     total=needed.get((vid, kind), len(items)))
                      for (vid, kind), items in sorted(tasks.items(), key=lambda kv: (relevant[kv[0][0]].version, kv[0][1]))]
     active_rows = [r for r in rows if not r.departed]
     counts = {

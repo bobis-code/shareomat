@@ -1,43 +1,167 @@
 {% extends "base.html" %}
-{% from "components/status_card.html" import tile %}
+{# Start page as a status page (ADR-0032). Order: summary, next steps, areas, monthly closing,
+   waiting | dates, system. Empty parts are left out. Every state has a word and a symbol,
+   never a colour alone. #}
+{% from "components/ov_icons.html" import ov_icon %}
 {% block title %}Übersicht{% endblock %}
 {% block heading %}Übersicht{% endblock %}
+{% macro href(link) %}{{ url_for(link.route, suffix=link.suffix) }}{{ link.query }}{% endmacro %}
 {% block content %}
-{% if setup_incomplete %}
-<div class="card">
-  <h2>Einrichtung</h2>
-  <p class="ts">Die Ersteinrichtung ist noch nicht abgeschlossen.</p>
-  <div class="actions-row"><a class="btn" href="{{ url_for('setup') }}">Einrichtung fortsetzen</a></div>
+<div class="ov2">
+<div class="ov2-head">
+  <p class="ov2-sub">{% if overview and overview.leg_name %}{{ overview.leg_name }} · {% endif %}{{ weekday_name(today) }}, {{ today.day }}. {{ month_name(today) }} {{ today.year }}</p>
+  <a class="ov2-refresh" href="{{ url_for('dashboard') }}" title="Neu laden">Stand {{ now }} {{ ov_icon('refresh') }}</a>
 </div>
+
+{% for p in problems %}<div class="info-box">{{ p }}</div>{% endfor %}
+
+{% if setup_tasks %}
+<section class="ov2-card ov2-gap">
+  <h2 class="ov2-h">Einrichtung abschliessen</h2>
+  <ul class="ov2-plain">{% for task in setup_tasks %}<li>{{ task }}</li>{% endfor %}</ul>
+  <a class="ov2-btn" href="{{ url_for('setup') }}">Einrichtung fortsetzen {{ ov_icon('chevron') }}</a>
+</section>
 {% endif %}
-<div class="card">
-  <h2>Systemstatus</h2>
-  <div class="grid">
-    {{ tile("Status", status, 'ok' if status == 'ok' else ('error' if status == 'error' else ('offline' if status == 'offline' else 'warn'))) }}
-    {{ tile("Teilnehmer", participants_active ~ " / " ~ participants_total ~ " aktiv", 'ok' if participants_active > 0 else 'warn') }}
-    {{ tile("Messpunkte", meters_active ~ " / " ~ meters_total ~ " aktiv", 'ok' if meters_active > 0 else 'warn') }}
-    {{ tile("Tarif", "gültig" if tariff_ok else "fehlt", 'ok' if tariff_ok else 'error') }}
+
+{% if overview %}
+{% set verdict = overview.verdict %}
+{# 1. Summary #}
+<section class="ov2-card ov2-summary">
+  <div class="ov2-summary-main">
+    <span class="ov2-badge-icon st-{{ verdict[0] }}">{{ ov_icon('alert' if verdict[0] == 'error' else ('clipboard' if verdict[0] == 'todo' else 'check')) }}</span>
+    <div>
+      <h2 class="ov2-summary-title">{{ verdict[1] }}</h2>
+      <p>{{ verdict[2] }}</p>
+    </div>
   </div>
-</div>
+  <dl class="ov2-counters">
+    <div><dt>Für dich zu tun</dt><dd class="{{ 't-todo' if overview.tasks else 't-ok' }}">{{ overview.tasks|length }}</dd></div>
+    <div><dt>Wartet auf andere</dt><dd class="t-wait">{{ overview.waiting|length }}</dd></div>
+    <div><dt>System</dt>{% set sys_ok = overview.system_ok and status != 'error' %}<dd class="ov2-dd-small {{ 't-ok' if sys_ok else 't-error' }}">{{ ov_icon('check' if sys_ok else 'alert') }} {{ 'In Betrieb' if sys_ok else 'Störung' }}</dd></div>
+  </dl>
+</section>
 
-{% if month %}{% include "invoices/month_panel.html" %}{% endif %}
+{# 2. Next steps (left out when there is nothing to do) #}
+{% if overview.tasks %}
+<section class="ov2-card ov2-gap" id="todo">
+  <h2 class="ov2-h">Deine nächsten Schritte</h2>
+  <div class="ov2-tasks">
+  {% for t in overview.tasks %}
+    <div class="ov2-task st-{{ t.state }}">
+      <span class="ov2-task-icon">{{ ov_icon('alert') }}</span>
+      <div class="ov2-task-body">
+        <h3>{{ t.title }}</h3>
+        {% if t.text %}<p>{{ t.text }}</p>{% endif %}
+        {% if t.progress %}
+        <div class="ov2-progress" role="img" aria-label="{{ t.progress[0] }} von {{ t.progress[1] }} erfasst"><span style="width:{{ (t.progress[0] * 100 / t.progress[1])|round|int if t.progress[1] else 0 }}%"></span></div>
+        <p class="ov2-progress-label">{{ t.progress[0] }} von {{ t.progress[1] }} erfasst</p>
+        {% endif %}
+        {% if t.why %}<p class="ov2-why">{{ t.why }}</p>{% endif %}
+      </div>
+      {% if t.link and may_open(t.link.route) %}<a class="ov2-btn" href="{{ href(t.link) }}">{{ t.link.label }} {{ ov_icon('chevron') }}</a>{% endif %}
+    </div>
+  {% endfor %}
+  </div>
+</section>
+{% endif %}
 
-<div class="card">
-  <h2>Offene Aufgaben</h2>
-  {% if open_tasks %}
-  <ul style="margin-left:18px">
-    {% for task in open_tasks %}<li>{{ task }}</li>{% endfor %}
-  </ul>
-  {% else %}
-  <p class="ts">Keine offenen Aufgaben.</p>
+{# 3. Areas #}
+<section class="ov2-areas" aria-label="Bereiche">
+  {% for a in overview.areas %}
+  <a class="ov2-card ov2-area" href="{{ href(a.link) if a.link else '#' }}">
+    <div class="ov2-area-top"><span>{{ a.name }}</span>{{ ov_icon(a.icon) }}</div>
+    <strong class="t-{{ a.state }}">{{ a.value }}</strong>
+    {% if a.text %}<p>{{ a.text }}</p>{% endif %}
+    {% if a.flag %}<p class="ov2-flag">{{ ov_icon('alert') }} {{ a.flag }}</p>{% endif %}
+  </a>
+  {% endfor %}
+</section>
+
+{# 4. Monthly closing #}
+{% if overview.closing or overview.next_month %}
+<section class="ov2-card ov2-gap" id="monat">
+  {% set c = overview.closing %}
+  {% if c %}
+  <div class="ov2-month-head">
+    <div>
+      <h2 class="ov2-h">Monatsabschluss {{ c.label }}</h2>
+      <p class="ov2-meta">{{ c.done }} von {{ c.steps|length }} Schritten erledigt</p>
+    </div>
+    <span class="ov2-pill st-{{ c.state }}">{{ c.status }}</span>
+  </div>
+  <ol class="ov2-steps">
+    {% for s in c.steps %}
+    <li class="step-{{ s.state }}"{% if s.state in ('todo', 'wait') %} aria-current="step"{% endif %}>
+      <span>{% if s.state == 'done' %}{{ ov_icon('checkplain') }}{% else %}{{ loop.index }}{% endif %}</span>{{ s.title }}
+      <em class="ov2-sr">{{ {'done': 'erledigt', 'todo': 'du bist dran', 'wait': 'wartet', 'idle': 'noch nicht dran'}[s.state] }}</em>
+    </li>
+    {% endfor %}
+  </ol>
+  {% if c.hint %}
+  <div class="ov2-hint"><span class="t-wait">{{ ov_icon('info') }}</span><p><strong>Hinweis zur Abrechnung:</strong> {{ c.hint }}</p></div>
+  {% endif %}
+  {% endif %}
+  {% if overview.next_month %}
+  <a class="ov2-next-month{% if not c %} ov2-next-month-only{% endif %}" href="{{ url_for('billing') }}">
+    <div><strong>{{ overview.next_month[0] }}</strong><p>{{ overview.next_month[1] }}</p></div>
+    <span class="ov2-pill st-idle">Läuft noch</span>{{ ov_icon('chevron') }}
+  </a>
+  {% endif %}
+</section>
+{% endif %}
+
+{# 5. Waiting on others | dates #}
+{% if overview.waiting or overview.dates %}
+<div class="ov2-cols ov2-gap{% if not (overview.waiting and overview.dates) %} ov2-cols-one{% endif %}">
+  {% if overview.waiting %}
+  <section class="ov2-card">
+    <h2 class="ov2-h">Wartet auf andere</h2>
+    {% for w in overview.waiting %}
+    <div class="ov2-wait">
+      <span class="ov2-task-icon st-wait">{{ ov_icon(w.icon) }}</span>
+      <div>
+        <h3>{{ w.title }}</h3>
+        {% if w.meta or w.text %}<p class="ov2-meta">{% if w.meta %}{{ w.meta }} · {% endif %}{{ w.text }}</p>{% endif %}
+        {% if w.why %}<p>{{ w.why }}</p>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+  {% if overview.dates %}
+  <section class="ov2-card">
+    <h2 class="ov2-h">Termine</h2>
+    <ul class="ov2-dates">
+      {% for d in overview.dates %}
+      <li><span class="ov2-date"><b>{{ '%02d'|format(d.day.day) }}</b>{{ d.short_month }}</span>
+        <div><strong>{{ d.title }}</strong><p>{{ d.note }}{% if d.day.year != today.year %} · {{ d.day.year }}{% endif %}</p></div></li>
+      {% endfor %}
+    </ul>
+    {% if overview.dates|selectattr('note', 'equalto', 'erwartet, ungefähr')|list %}
+    <p class="ov2-fine">Monatsdaten kommen um den 5. Arbeitstag des Folgemonats (Prozess SDAT-CH). Feiertage sind nicht eingerechnet, darum «ungefähr».</p>
+    {% endif %}
+  </section>
   {% endif %}
 </div>
+{% endif %}
+{% endif %}
 
-<div class="card">
-  <h2>Schnellzugriff</h2>
-  <div class="actions-row" style="margin-top:0">
-    <a class="btn" href="{{ url_for('billing') }}">Abrechnungen</a>
-    <a class="btn btn-muted" href="{{ url_for('meter_data') }}">Messdaten</a>
-  </div>
+{# 6. System: one line while all is well; the service status shows also without a database #}
+{% set lines = overview.system if overview else [] %}
+{% set system_ok = (overview.system_ok if overview else true) and status != 'error' %}
+<details class="ov2-card ov2-system ov2-gap" id="technik"{% if not system_ok %} open{% endif %}>
+  <summary>
+    <span class="{{ 't-ok' if system_ok else 't-error' }}">{{ ov_icon('check' if system_ok else 'alert') }}</span>
+    <div><strong>{{ 'System in Betrieb' if system_ok else 'System gestört' }}</strong>
+      <p>Shareomat{% for line in lines %} · {{ line.title }}{% endfor %}</p></div>
+    <span class="ov2-chev">{{ ov_icon('chevrondown') }}</span>
+  </summary>
+  <ul>
+    <li><span class="{{ 't-ok' if status == 'ok' else ('t-error' if status == 'error' else 't-idle') }}">{{ ov_icon('check' if status == 'ok' else ('alert' if status == 'error' else 'circle')) }}</span>Shareomat<small>{{ {'ok': 'läuft', 'error': 'Fehler', 'starting': 'startet', 'offline': 'offline'}.get(status, status) }}</small></li>
+    {% for line in lines %}
+    <li><span class="t-{{ line.state }}">{{ ov_icon({'ok': 'check', 'error': 'alert'}.get(line.state, 'circle')) }}</span>{{ line.title }}<small>{{ line.text }}</small></li>
+    {% endfor %}
+  </ul>
+</details>
 </div>
 {% endblock %}
