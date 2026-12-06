@@ -15,6 +15,7 @@ from shareomat.database.auto_backup import AutoBackupSettings, record_run, save_
 from shareomat.database.automation import stop
 from shareomat.database.participant_checklist import build_checklist
 from shareomat.database.participant_contract import assign_contract, mark_consent
+from shareomat.database.sdat_day_values import process_pending
 from shareomat.database.start_overview import (
     ERROR,
     IDLE,
@@ -120,6 +121,11 @@ def test_the_month_waits_for_the_monthly_delivery_then_asks_to_compute(leg):  # 
     daily = _official_day(report_start=MONTH_START, report_end=datetime(2026, 12, 1, 23, 0, tzinfo=timezone.utc))
     _import(db, tmp, "daily.xml", daily)
     today = date(2027, 1, 3)
+    # Until the day table is built the start page says so and never unpacks the deliveries (ADR-0033).
+    waiting = build_start_overview(db, today=today).closing
+    assert (waiting.status, waiting.steps[0].state) == ("Messdaten werden verarbeitet", WAIT)
+    assert "werden verarbeitet" in waiting.hint
+    process_pending(db)
     overview = build_start_overview(db, today=today)
     closing = overview.closing
     assert closing.label == "Dezember 2026" and [s.state for s in closing.steps[:3]] == ["done", WAIT, IDLE]
@@ -130,6 +136,7 @@ def test_the_month_waits_for_the_monthly_delivery_then_asks_to_compute(leg):  # 
     assert not any(t.title.startswith("Abrechnung") for t in overview.tasks)
 
     _import(db, tmp, "monthly.xml", _official_day())
+    process_pending(db)
     overview = build_start_overview(db, today=today)
     assert [s.state for s in overview.closing.steps[:3]] == ["done", "done", TODO]
     [task] = [t for t in overview.tasks if t.title.startswith("Abrechnung")]

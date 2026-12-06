@@ -149,6 +149,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
   Startseite als Statusseite (was zu tun ist, was wartet, Monatsabschluss, System); rechnet nichts
   selbst; LEG-Auswahl oben auch mit einer LEG (ersetzt ADR-0017 Punkt 3); Energiekarte erst mit
   gespeicherten Tageswerten
+* [ADR-0033](ADR-0033-tagestabelle-der-messdaten.md) —
+  Tagestabelle der Messdaten: jeder Tag wird beim Eintreffen der Lieferung einmal gerechnet und in ganzen
+  Wh gespeichert; Auswertung und Startseite lesen nur noch; Abrechnung unverändert
 
 ## Verbindlichkeit
 

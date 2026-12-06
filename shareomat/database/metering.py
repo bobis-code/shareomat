@@ -12,9 +12,13 @@ Part of:
     Shareomat — Swiss LEG/ZEV Settlement Engine
 
 Notes:
-    * metering.db only ever grows: a delivery is a new document, nothing is
-      overwritten or deleted. A later copy therefore contains everything an
-      earlier copy of shareomat.db refers to (backup order, concept 15.2).
+    * The deliveries in metering.db only ever grow: a delivery is a new
+      document, nothing is overwritten or deleted. A later copy therefore
+      contains everything an earlier copy of shareomat.db refers to (backup
+      order, concept 15.2). Only the derived day table (sdat_day_values,
+      ADR-0033) is rewritten; it can be built again from the deliveries.
+      Its tables are additive (CREATE … IF NOT EXISTS), so the schema
+      version stays 1 and an older Shareomat keeps working with the file.
     * It holds the identifiers as delivered (CommunityID, metering point id)
       and no reference into shareomat.db; billing joins them in code.
       SQLite can't check foreign keys across files: missing_released_sources()
@@ -119,6 +123,60 @@ METERING_STATEMENTS: tuple[str, ...] = (
     CREATE TABLE IF NOT EXISTS schema_migrations (
         version INTEGER PRIMARY KEY,
         applied_at TEXT NOT NULL
+    )
+    """,
+    # Day table (ADR-0033): derived from the series above, rebuilt from them at any time. One row per
+    # CommunityID, metering point (upper case), local day and direction. Energy in whole Wh (exact, every
+    # delivered value has at most 3 decimals in kWh). The masks have one bit per quarter hour of the local
+    # day (bit 0 = first): all three values of the direction there, any value there, total differs from
+    # LEG + grid by more than 1 Wh, by 1 Wh at most. `documents`: ids of sdat_documents whose values count.
+    # A day that can't be stored exactly has one row with direction '' and the reason in `problem`.
+    """
+    CREATE TABLE IF NOT EXISTS sdat_day_values (
+        community_id TEXT NOT NULL,
+        metering_point_id TEXT NOT NULL,
+        day TEXT NOT NULL,
+        direction TEXT NOT NULL,
+        rule_version INTEGER NOT NULL,
+        total_wh INTEGER,
+        local_wh INTEGER,
+        residual_wh INTEGER,
+        temporary INTEGER NOT NULL DEFAULT 0,
+        estimated INTEGER NOT NULL DEFAULT 0,
+        has_all BLOB,
+        has_any BLOB,
+        mismatched BLOB,
+        rounded BLOB,
+        documents TEXT NOT NULL DEFAULT '',
+        problem TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (community_id, day, metering_point_id, direction)
+    )
+    """,
+    # What the day table still has to compute: filled by the trigger below in the same transaction as
+    # the stored series (also by an older Shareomat that doesn't know the day table yet).
+    """
+    CREATE TABLE IF NOT EXISTS sdat_day_jobs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        community_id TEXT NOT NULL,
+        metering_point_id TEXT NOT NULL,
+        range_start TEXT NOT NULL,
+        range_end TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_sdat_day_jobs_range ON sdat_day_jobs(community_id, range_start, range_end)",
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_sdat_day_job_series_insert AFTER INSERT ON sdat_series
+    WHEN NEW.metering_point_id != ''
+    BEGIN
+        INSERT INTO sdat_day_jobs (community_id, metering_point_id, range_start, range_end)
+        VALUES (NEW.community_id, UPPER(TRIM(NEW.metering_point_id)), NEW.interval_start, NEW.interval_end);
+    END
+    """,
+    # rule_version of the day table; a different version means: build everything again.
+    """
+    CREATE TABLE IF NOT EXISTS sdat_day_state (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
     )
     """,
 )

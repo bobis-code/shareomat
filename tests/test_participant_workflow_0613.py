@@ -543,34 +543,57 @@ def test_checklist_page_forms_come_back_to_the_participant(server, monkeypatch):
     assert headers["Location"] == "/contract"                       # no open redirect
 
 
-def test_collective_action_over_http_applies_once(server, monkeypatch):  # noqa: F811
+def test_collective_action_over_http_stores_at_once_and_only_once(server, monkeypatch):  # noqa: F811
     rows = _prepare_server_data(server, monkeypatch)
     a = _setup_admin(server)
-    csrf = a.page_csrf("/checklist?batch=vnb_notified")
-    status, headers, _ = a.post("/checklist/batch", {
-        "csrf_token": csrf, "kind": "vnb_notified", "step": "preview", "batch_date": "2025-11-03",
-        f"sel_{rows['p2'].id}": "on", f"sel_{rows['p3'].id}": "on"})
-    assert status == 303 and "&t=" in headers["Location"]
-    assert all(r.vnb_notified_at is None for r in list_assignments_for_version(server["db"], rows["p2"].contract_version_id))
-    token = headers["Location"].split("&t=")[1]
-    _, _, html = a.get(headers["Location"])
-    assert "Vorschau — noch nichts gespeichert" in html and "Übernehmen (2)" in html
-    form = {"csrf_token": a.page_csrf("/checklist"), "kind": "vnb_notified", "step": "apply", "token": token}
-    a.post("/checklist/batch", form)
+    _, _, html = a.get("/checklist?batch=vnb_notified")
+    assert "Meldung speichern" in html and "Vorschau" not in html and 'name="step"' not in html
+    form = {"csrf_token": a.page_csrf("/checklist?batch=vnb_notified"), "kind": "vnb_notified",
+            "batch_date": "2025-11-03", f"sel_{rows['p2'].id}": "on", f"sel_{rows['p3'].id}": "on"}
+    status, headers, _ = a.post("/checklist/batch", form)
+    assert status == 303 and headers["Location"] == "/checklist"          # stored, no preview page
     assert all(r.vnb_notified_at == date(2025, 11, 3)
                for r in list_assignments_for_version(server["db"], rows["p2"].contract_version_id))
-    form["csrf_token"] = a.page_csrf("/checklist")
-    a.post("/checklist/batch", form)                                  # same token again
     _, _, html = a.get("/checklist")
-    assert "abgelaufen oder wurde bereits übernommen" in html
+    assert "Bei EBL gemeldet: für 2 Teilnehmer gespeichert" in html
+    form["csrf_token"] = a.page_csrf("/checklist")
+    form["batch_date"] = "2025-11-20"
+    a.post("/checklist/batch", form)                                      # same form again
+    _, _, html = a.get("/checklist")
+    assert "Bei EBL gemeldet: nichts gespeichert. Nicht übernommen: Haus 2" in html
+    assert all(r.vnb_notified_at == date(2025, 11, 3)                     # write-once: first date stays
+               for r in list_assignments_for_version(server["db"], rows["p2"].contract_version_id))
     assert len([e for e in list_events(server["db"], entity="batch")]) == 1
+
+
+def test_collective_consent_is_stored_at_once(server, monkeypatch):  # noqa: F811
+    """06.12.2026: the operator records a consent that was given; there is nothing to preview."""
+    rows = _prepare_server_data(server, monkeypatch)
+    db = server["db"]
+    v2 = _successor(db, monkeypatch, date(2026, 9, 1), date(2027, 1, 1), local_rate_chf_kwh=Decimal("0.12"),
+                    feed_in_rate_chf_kwh=Decimal("0.115"), consent_of_all=True)
+    by_participant = {r.participant_id: r for r in list_assignments_for_version(db, v2.id)}
+    a = _setup_admin(server)
+    page = f"/checklist?batch=consent&v={v2.id}"
+    _, _, html = a.get(page)
+    assert "Zustimmung speichern" in html and "Vorschau" not in html and "Zustimmung korrigieren" in html
+    assert f'name="sel_{by_participant["p2"].id}"' in html and f'name="sel_{by_participant["p3"].id}"' in html
+    status, headers, _ = a.post("/checklist/batch", {
+        "csrf_token": a.page_csrf(page), "kind": "consent", "version_id": str(v2.id), "batch_date": "2026-11-03",
+        "evidence": "Protokoll", "confirm_common_document": "on", f"sel_{by_participant['p2'].id}": "on"})
+    assert status == 303 and headers["Location"] == "/checklist"
+    stored = {r.participant_id: r.consent_at for r in list_assignments_for_version(db, v2.id)}
+    assert stored == {"p2": date(2026, 11, 3), "p3": None}                # only the ticked one
+    _, _, html = a.get("/checklist")
+    assert "Zustimmung zur Vertragsversion: für 1 Teilnehmer gespeichert" in html
+    assert rows["p2"].id != by_participant["p2"].id                       # the v2 row, not the v1 row
 
 
 def test_collective_consent_needs_a_common_document(server, monkeypatch):  # noqa: F811
     rows = _prepare_server_data(server, monkeypatch)
     a = _setup_admin(server)
     csrf = a.page_csrf("/checklist")
-    a.post("/checklist/batch", {"csrf_token": csrf, "kind": "consent", "step": "preview", "batch_date": "2025-11-03",
+    a.post("/checklist/batch", {"csrf_token": csrf, "kind": "consent", "batch_date": "2025-11-03",
                                 f"sel_{rows['p2'].id}": "on"})
     _, _, html = a.get("/checklist")
     assert "gemeinsamer Nachweis nötig" in html

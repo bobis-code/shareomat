@@ -45,7 +45,7 @@ from shareomat.database.invoicing import month_overview, period_label
 from shareomat.database.memberships import list_memberships
 from shareomat.database.participant_checklist import CHECK, OPEN, WAITING, build_checklist
 from shareomat.database.participants import list_participants
-from shareomat.database.sdat_analysis import data_until, period_sums
+from shareomat.database.sdat_analysis import DayValuesNotReady, data_until, period_sums
 from shareomat.database.sdat_store import covering_documents
 from shareomat.leg_const import CONTRACT_STATUS_PUBLISHED
 
@@ -315,6 +315,15 @@ def _run_steps(view: dict, monthly: bool) -> list[Step]:
     return steps
 
 
+def _stored_sums(db_path: Path, first: date, last: date):
+    """period_sums of the closing month from the day table; None while it is still being built. The start
+    page never unpacks the deliveries itself (ADR-0033): that takes minutes for a large LEG."""
+    try:
+        return period_sums(db_path, first, last + timedelta(days=1), from_deliveries_if_needed=False)
+    except DayValuesNotReady:
+        return None
+
+
 def _closing(db_path: Path, today: date) -> tuple[Closing | None, Item | None, list[str]]:
     """The month to close: the latest billing run unless it is older and done; else the last calendar month."""
     last_month = last_closed_month(today)
@@ -331,12 +340,14 @@ def _closing(db_path: Path, today: date) -> tuple[Closing | None, Item | None, l
                            nxt["action"]["query"]) if nxt else None
         closed = view["closed"]
         released = run.status == "released"
-        sums = None if released else period_sums(db_path, first, last + timedelta(days=1))
+        sums = None if released else _stored_sums(db_path, first, last)
+        processing = not released and sums is None
     else:
         first, last = last_month, _month_end(last_month)
         monthly = _monthly_delivery(db_path, first, last)
-        sums = period_sums(db_path, first, last + timedelta(days=1))
-        steps = [Step("Tagesdaten", "done" if sums.total_check.complete else WAIT),
+        sums = _stored_sums(db_path, first, last)
+        processing = sums is None
+        steps = [Step("Tagesdaten", "done" if sums is not None and sums.total_check.complete else WAIT),
                  Step("Monatsdaten", "done" if monthly else WAIT),
                  Step("Prüfen", TODO if monthly else IDLE)] + \
             [Step(t, IDLE) for t in ("Belege freigeben", "Versand", "Zahlungen", "Auszahlung")]
@@ -347,13 +358,16 @@ def _closing(db_path: Path, today: date) -> tuple[Closing | None, Item | None, l
                            f"?period_start={first.isoformat()}&period_end={last.isoformat()}") if monthly else None
         closed = False
         released = False
-        if not sums.has_data and not monthly:
+        has_data = data_until(db_path) is not None if processing else sums.has_data
+        if not has_data and not monthly:
             return None, None, []
     current = next((s for s in steps if s.state != "done"), None)
     if closed or current is None:
         state, status = OK, "Abgeschlossen"
     elif current.state == TODO:
         state, status = TODO, "Du bist dran"
+    elif current.title == "Tagesdaten" and processing:
+        state, status = WAIT, "Messdaten werden verarbeitet"
     elif current.title in ("Tagesdaten", "Monatsdaten"):
         state, status = WAIT, "Wartet auf den Netzbetreiber"
     elif current.title in ("Zahlungen", "Auszahlung"):
@@ -362,7 +376,10 @@ def _closing(db_path: Path, today: date) -> tuple[Closing | None, Item | None, l
         state, status = WAIT, "Läuft"
     gaps: list[str] = []
     hint = ""
-    if sums is not None and not released:
+    if processing:
+        hint = ("Neue Messdaten werden verarbeitet. Ob Tage fehlen, steht hier, sobald das fertig ist "
+                "(bei einer grossen LEG einige Minuten).")
+    elif sums is not None and not released:
         gaps = _gap_ranges(sums)
         if gaps:
             hint = (f"Für {', '.join(gaps)} fehlen Messdaten des Netzbetreibers. Die Abrechnung zeigt das als "

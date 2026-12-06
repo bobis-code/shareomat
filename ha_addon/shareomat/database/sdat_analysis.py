@@ -35,10 +35,12 @@ Notes:
     The check total = LEG + grid uses the same resolution as the billing
     (SDAT_RESOLUTION_KWH): a difference up to 0.001 kWh is rounding.
 
-    Speed: this reads the deliveries on every call. Fine for the LEG of
-    today; for ~300 metering points over a year the derived day table of the
-    concept (docs/development/Auswertung_EBL-Messdaten_Konzept.md, ADR-0010
-    planned) replaces the inside of period_sums() without changing its result.
+    Speed: period_sums() reads the day table (shareomat.database.sdat_day_values,
+    ADR-0033): every day is computed once when its deliveries arrive. While a
+    period is still being built it reads the deliveries as before
+    (_period_sums_from_deliveries, kept unchanged as the reference; tests
+    compare both). point_values() and quarter_hour_origin() read one metering
+    point and stay on the deliveries.
 """
 
 from __future__ import annotations
@@ -54,9 +56,11 @@ from shareomat.database.community import get_community
 from shareomat.database.memberships import list_memberships
 from shareomat.database.meters import list_meters
 from shareomat.database.participants import list_participants
+from shareomat.database.sdat_day_values import stored_days
 from shareomat.database.sdat_store import (
     SDAT_RESOLUTION_KWH,
     deliveries_of_quarter_hour,
+    established_community_id,
     load_official_values,
     official_data_end,
 )
@@ -73,6 +77,10 @@ MAX_DAYS = {"15min": 31, "hour": 92, "day": 366}
 MAX_SUM_DAYS = 366
 _MONTH_ROWS_FROM_DAYS = 63            # longer periods are broken down per month instead of per day
 _ZONE_NAMES = {"CET": "MEZ", "CEST": "MESZ"}
+
+
+class DayValuesNotReady(RuntimeError):
+    """The day table is still being built for the asked period (ADR-0033)."""
 
 
 @dataclass
@@ -176,6 +184,7 @@ class PeriodSums:
     row_unit: str = "day"       # "day" | "month"
     files: int = 0
     data_until: date | None = None      # last local day covered by any delivery
+    from_day_table: bool = False        # read from the stored days (ADR-0033), else from the deliveries
 
     @property
     def has_data(self) -> bool:
@@ -367,28 +376,9 @@ def _check_period(span: tuple[date, date]) -> None:
         raise ValueError("Das Ende des Zeitraums muss nach dem Anfang liegen.")
 
 
-# ── Public functions ────────────────────────────────────────────────────────
-
-
-def meter_choices(db_path: Path) -> list[MeterChoice]:
-    """Every metering point of the master data, active first, then by participant and label."""
-    choices = list(_meter_index(db_path).values())
-    return sorted(choices, key=lambda c: (not c.active, c.participant.lower(), c.meter_label.lower(),
-                                          c.metering_point_id))
-
-
-def data_until(db_path: Path) -> date | None:
-    """Last local day the grid operator's E66 deliveries cover (any metering point), None without data."""
-    end = official_data_end(db_path)
-    return (end - _SLOT).astimezone(_TZ).date() if end else None
-
-
-def period_sums(db_path: Path, start: date, end: date, *, metering_point_id: str | None = None) -> PeriodSums:
-    """Sums per metering point in the local days [start, end), for one point or all.
-
-    Completeness counts the quarter hours up to the latest delivery: a day the
-    grid operator has not sent yet is not "missing".
-    """
+def _period_sums_from_deliveries(db_path: Path, start: date, end: date, *,
+                                 metering_point_id: str | None = None) -> PeriodSums:
+    """period_sums() read from the deliveries (every call unpacks them). The reference for the day table."""
     _check_period((start, end))
     if (end - start).days > MAX_SUM_DAYS:
         raise ValueError(f"Höchstens {MAX_SUM_DAYS} Tage auf einmal.")
@@ -447,6 +437,139 @@ def period_sums(db_path: Path, start: date, end: date, *, metering_point_id: str
         result.total_check.merge(sums.check)
     result.points.sort(key=lambda p: (not p.known, p.participant.lower(), p.meter_label.lower(), p.metering_point_id))
     return result
+
+
+
+def _add_day(flows: Flows, day) -> None:
+    for energy_type, value in (("total", day.total), ("local", day.local), ("residual", day.residual)):
+        if value is not None:
+            name = f"{day.direction}_{energy_type}"
+            setattr(flows, name, getattr(flows, name) + value)
+    flows.temporary += day.temporary
+    flows.estimated += day.estimated
+
+
+def _period_sums_from_days(db_path: Path, start: date, end: date, days, *,
+                           metering_point_id: str | None = None) -> PeriodSums:
+    """period_sums() from the stored days (ADR-0033): the same rules, applied to whole days with the
+    quarter-hour masks instead of to every quarter hour of every delivery."""
+    rows, unit = _period_rows(start, end)
+    result = PeriodSums(start=start, end=end, rows=rows, row_unit=unit, data_until=data_until(db_path),
+                        from_day_table=True)
+    begin, finish = _local_midnight(start), _local_midnight(end)
+    grouped: dict[str, dict[date, dict[str, object]]] = {}
+    documents: set[int] = set()
+    for day in days:
+        grouped.setdefault(day.metering_point_id, {}).setdefault(day.day, {})[day.direction] = day
+        documents |= day.documents
+    result.files = len(documents)
+    meters = _meter_index(db_path)
+    in_leg = _in_leg_rules(db_path)
+    by_day = _rows_by_day(rows)
+    data_end = official_data_end(db_path) or begin
+    checked_until = min(finish, data_end)
+    if metering_point_id:
+        grouped.setdefault(metering_point_id.strip().upper(), {})
+    else:
+        for point, meter in meters.items():
+            if (meter.active and meter.role != METER_ROLE_GRID and point not in grouped
+                    and any(in_leg(point, day) for day in by_day)):
+                grouped[point] = {}
+    for point, per_day in grouped.items():
+        meter = meters.get(point)
+        sums = PointSums(metering_point_id=meter.metering_point_id if meter else point,
+                         meter_label=meter.meter_label if meter else "",
+                         participant=meter.participant if meter else "", known=meter is not None)
+        directions = {direction for stored in per_day.values() for direction in stored}
+        for day, stored in per_day.items():
+            row = by_day.get(day)
+            for item in stored.values():
+                _add_day(sums.flows, item)
+                if row is not None:
+                    _add_day(row.flows, item)
+        incomplete_rows: set[date] = set()
+        counted_rows: set[date] = set()
+        day = start
+        while day < end and _local_midnight(day) < checked_until:
+            midnight = _local_midnight(day)
+            limit = min(_quarter_hours_of_day(day), -((midnight - checked_until) // _SLOT))
+            window = (1 << limit) - 1
+            stored = per_day.get(day, {})
+            present = 0
+            mismatched = 0
+            rounded = 0
+            for item in stored.values():
+                present |= item.has_any
+                mismatched |= item.mismatched
+                rounded |= item.rounded
+            # A quarter hour without any value counts only on days the point belongs to the LEG.
+            counted = window if in_leg(point, day) else present & window
+            if counted:
+                complete = -1 if directions else 0
+                for direction in directions:
+                    item = stored.get(direction)
+                    complete &= item.has_all if item is not None else 0
+                check = Check(expected=counted.bit_count(), complete=(complete & counted).bit_count(),
+                              mismatched=(mismatched & counted).bit_count(),
+                              rounded=(rounded & ~mismatched & counted).bit_count())
+                sums.check.merge(check)
+                row = by_day.get(day)
+                if row is not None:
+                    row.check.merge(check)
+                    counted_rows.add(row.start)
+                    if check.complete < check.expected:
+                        incomplete_rows.add(row.start)
+            day += timedelta(days=1)
+        for row in rows:
+            row.points += row.start in counted_rows
+            row.incomplete_points += row.start in incomplete_rows
+        result.points.append(sums)
+        result.total.merge(sums.flows)
+        result.total_check.merge(sums.check)
+    result.points.sort(key=lambda p: (not p.known, p.participant.lower(), p.meter_label.lower(), p.metering_point_id))
+    return result
+
+
+# ── Public functions ────────────────────────────────────────────────────────
+
+
+def meter_choices(db_path: Path) -> list[MeterChoice]:
+    """Every metering point of the master data, active first, then by participant and label."""
+    choices = list(_meter_index(db_path).values())
+    return sorted(choices, key=lambda c: (not c.active, c.participant.lower(), c.meter_label.lower(),
+                                          c.metering_point_id))
+
+
+def data_until(db_path: Path) -> date | None:
+    """Last local day the grid operator's E66 deliveries cover (any metering point), None without data."""
+    end = official_data_end(db_path)
+    return (end - _SLOT).astimezone(_TZ).date() if end else None
+
+
+def period_sums(db_path: Path, start: date, end: date, *, metering_point_id: str | None = None,
+                from_deliveries_if_needed: bool = True) -> PeriodSums:
+    """Sums per metering point in the local days [start, end), for one point or all.
+
+    Completeness counts the quarter hours up to the latest delivery: a day the
+    grid operator has not sent yet is not "missing".
+
+    Read from the day table (ADR-0033). While it is still being built for this
+    period, the deliveries are read instead (slow for a large LEG); with
+    `from_deliveries_if_needed=False` DayValuesNotReady is raised instead (the
+    start page never unpacks deliveries).
+    """
+    _check_period((start, end))
+    if (end - start).days > MAX_SUM_DAYS:
+        raise ValueError(f"Höchstens {MAX_SUM_DAYS} Tage auf einmal.")
+    community_id = established_community_id(db_path)
+    if not community_id:                       # no delivery of this LEG yet: nothing to unpack
+        return _period_sums_from_deliveries(db_path, start, end, metering_point_id=metering_point_id)
+    days = stored_days(db_path, community_id, start, end, metering_point_id)
+    if days is not None:
+        return _period_sums_from_days(db_path, start, end, days, metering_point_id=metering_point_id)
+    if not from_deliveries_if_needed:
+        raise DayValuesNotReady(f"Tagestabelle für {start}–{end} noch nicht bereit")
+    return _period_sums_from_deliveries(db_path, start, end, metering_point_id=metering_point_id)
 
 
 def point_values(db_path: Path, metering_point_id: str, start: date, end: date, *, resolution: str = "15min",

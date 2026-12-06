@@ -45,6 +45,7 @@ from shareomat.core.pipeline.raw.sdat_ch import (
 )
 from shareomat.database.community import get_community
 from shareomat.database.meters import list_meters
+from shareomat.database.sdat_day_values import wake as wake_day_table
 from shareomat.database.sdat_store import (
     OUTCOME_IMPORTED,
     document_outcome,
@@ -150,6 +151,7 @@ def import_sdat_file(db_path: Path, path: Path, sha256: str, *, file_name: str, 
     series = store_document(db_path, sha256=sha256, file_name=file_name, origin=origin, document=document,
                             community_id=community_id, message=note)
     logger.info("SDAT %s %s imported: %d series of community %s", header.document_type, file_name, series, community_id)
+    wake_day_table()                        # build the new days now, not at the worker's next round (ADR-0033)
     return ImportOutcome(sha256, file_name, imported=True, skipped=False, reason_code="", message=note,
                          document_type=header.document_type, series=series)
 

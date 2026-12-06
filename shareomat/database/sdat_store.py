@@ -113,12 +113,23 @@ def _encode(values, conditions) -> str:
     return "|".join(f"{value};{condition}" for value, condition in zip(values, conditions))
 
 
-def _decode(observations: str) -> list[tuple[Decimal, str]]:
+def _decode(observations: str, skip: int = 0, take: int | None = None) -> list[tuple[Decimal, str]]:
+    """(kWh, condition) per quarter hour; `skip`/`take` decode only a part (the text is split, the numbers of
+    the other quarter hours are never built - the expensive part for a whole month)."""
+    items = observations.split("|")
     result = []
-    for item in observations.split("|"):
+    for item in items[skip:None if take is None else skip + take]:
         value, _, condition = item.partition(";")
         result.append((Decimal(value), condition))
     return result
+
+
+def _wanted_part(series_start: datetime, start: datetime, end: datetime) -> tuple[int, int]:
+    """(skip, take): the quarter hours of a series starting at `series_start` that fall into [start, end)."""
+    skip = max(0, (start - series_start) // _SLOT)
+    first = series_start + skip * _SLOT
+    take = max(0, -((first - end) // _SLOT))
+    return skip, take
 
 
 def _row_to_record(row) -> SdatDocumentRecord:
@@ -293,7 +304,8 @@ def load_official_values(db_path: Path, start: datetime, end: datetime, *, docum
                          metering_point_ids: Iterable[str] | None = None,
                          documents: Iterable[str] | None = None,
                          decoded: dict | None = None,
-                         direction: str | None = None, energy_type: str | None = None) -> OfficialData:
+                         direction: str | None = None, energy_type: str | None = None,
+                         community_id: str | None = None) -> OfficialData:
     """Effective values per (metering point | grid area, direction, energy type, quarter hour) in [start, end).
 
     Key[0] is the metering point for E66 and the grid area EIC for E31.
@@ -306,8 +318,10 @@ def load_official_values(db_path: Path, start: datetime, end: datetime, *, docum
     times (values, monthly delivery, E31 check; concept 12.6).
     `direction` / `energy_type` read only that flow (e.g. the forecast: consumption, total); the rule per
     value is the same, since it works per flow.
+    `community_id` reads that CommunityID instead of the current LEG's (the day table worker, ADR-0033, runs
+    for every LEG of the installation without a LEG context).
     """
-    data = OfficialData(community_id=established_community_id(db_path))
+    data = OfficialData(community_id=community_id if community_id is not None else established_community_id(db_path))
     if not data.community_id:
         return data
     point_filter, point_params = "", []
@@ -347,7 +361,10 @@ def load_official_values(db_path: Path, start: datetime, end: datetime, *, docum
         slot = datetime.fromisoformat(row["interval_start"])
         cancel = row["status"] == _STATUS_CANCELLATION
         if decoded is None:
-            values = _decode(row["observations"])
+            # Only the part inside [start, end): a monthly delivery is not unpacked whole for one day.
+            skip, take = _wanted_part(slot, start, end)
+            values = _decode(row["observations"], skip, take)
+            slot += skip * _SLOT
         else:
             values = decoded.get(row["series_id"])
             if values is None:

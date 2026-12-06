@@ -224,14 +224,18 @@ database/                   SQLite, Quelle der Wahrheit für Stammdaten
   migration19/                 Selbstprüfende Migration von Schema 18: Kopie, Wertvergleich, Bericht,
                                Umschalten oder Wartungsmodus (web/maintenance.py); Ziel eingefroren
   migration20.py               Schema 19 → 20: SDAT-Daten nach metering.db, ebenso selbstprüfend
-  metering.py                  metering.db: SDAT-Lieferungen wie geliefert, Revisionszähler, Referenzprüfung
+  metering.py                  metering.db: SDAT-Lieferungen wie geliefert, Revisionszähler, Referenzprüfung,
+                               Tagestabelle mit Auftragsliste (ADR-0033)
   setting_keys.py / setting_store.py
                                Bekannte Einstellungen und wo sie liegen (Installation oder LEG)
   meter_assignments.py         Messpunkt → Teilnehmer mit Zeitraum (Mieter-, Eigentümerwechsel)
   live_sources.py              Zuordnung der Live-Messquellen (ADR-0007)
   sdat_store.py                Offizielle SDAT-Zeitreihen und ihre Versionen (ADR-0008)
-  sdat_analysis.py             Auswertung der E66-Daten, nur lesend: Summen je Messpunkt und Zeitraum,
-                               Werte je Viertelstunde mit Lücken, Herkunft eines Werts (Seiten
+  sdat_day_values.py           Tagestabelle: jeder Tag einmal beim Eintreffen gerechnet, Hintergrund-Thread
+                               (ADR-0033)
+  sdat_analysis.py             Auswertung der E66-Daten, nur lesend: Summen je Messpunkt und Zeitraum
+                               (aus der Tagestabelle, ADR-0033), Werte je Viertelstunde mit Lücken,
+                               Herkunft eines Werts (Seiten
                                «Summen & Auswertung» und «Messwerte», web/pages/energy_analysis.py)
   community.py / participants.py / meters.py / settings.py
   tariffs.py                   LEG-Preis eines Tages aus der Vertragsversion in Kraft (keine Tariftabelle mehr)
@@ -501,7 +505,7 @@ Konsequenzen. Aktuell:
 * ADR-0014 — Schema 19: Zuordnung mit Zeitraum, Preis nur aus dem Vertrag, selbstprüfende Migration.
 * ADR-0015 — metering.db, Freigabesperre mit Revisionszählern, Sicherung beider Dateien.
 * ADR-0016 — Verbindungen in der Weboberfläche, «Zugangsdaten sichern».
-* ADR-0017 bis ADR-0031: siehe Liste in `docs/decisions/README.md`.
+* ADR-0017 bis ADR-0033: siehe Liste in `docs/decisions/README.md`.
 
 Angenommene ADRs sind dauerhafte Leitplanken für künftige Änderungen, nicht
 nur historische Notizen — siehe `docs/decisions/README.md`, "Verbindlichkeit".

@@ -874,6 +874,15 @@ def _start_automation(db_path: Path, runtime, shutdown: _ShutdownSequence) -> No
     shutdown.add("automation", lambda: thread.join(timeout=_drain_seconds_left()))
 
 
+def _start_day_table(db_path: Path) -> None:
+    """Build the day table of the meter data in the background (ADR-0033): after every import and once a
+    minute. Not joined at shutdown: an unfinished block is simply not written and is built again."""
+    from shareomat.database.sdat_day_values import run_forever
+
+    threading.Thread(target=run_forever, args=(db_path,), kwargs={"stop": _SHUTDOWN},
+                     name="shareomat-day-table", daemon=True).start()
+
+
 def _remove_old_exports(db_path: Path) -> None:
     """Data exports hold personal data and never outlive the program (ADR-0029)."""
     from shareomat.core.export.job import cleanup_exports
@@ -1097,6 +1106,7 @@ def _start_and_serve(shutdown: _ShutdownSequence) -> None:
     if _SHUTDOWN.is_set():
         return
 
+    _start_day_table(db_path)
     _start_auto_backup(db_path, runtime, shutdown)
     _start_automation(db_path, runtime, shutdown)
     _check_configuration(runtime, db_path)

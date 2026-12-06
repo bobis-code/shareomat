@@ -77,37 +77,13 @@
 <div class="card" id="sammel">
   <h2>{{ spec.title }}{% if batch_version %} — Vertrag v{{ batch_version.version }}{% endif %}</h2>
   <p class="field-hint">{{ spec.hint }}</p>
-  {% if preview %}
-  <div class="info-box">
-    <strong>Vorschau — noch nichts gespeichert.</strong>
-    {{ spec.date_label }}: {{ preview['values']['day'].strftime('%d.%m.%Y') }}
-    {% if preview['values'].get('effective_start') %}· wirksam ab {{ preview['values']['effective_start'].strftime('%d.%m.%Y') }}{% endif %}
-    {% if preview['values'].get('method') %}· {{ notice_methods[preview['values']['method']] }}{% endif %}
-    {% if preview['values']['evidence'] %}· Nachweis: {{ preview['values']['evidence'] }}{% endif %}
-    {{ paperless_ref(preview['values']['paperless_id'], preview['values']['paperless_asn']) }}
-    <ul style="margin:.4rem 0 0 1rem;padding:0">
-      {% for _id, label in preview['ok'] %}<li>✓ {{ participant_labels.get(label, label) }}</li>{% endfor %}
-      {% for label, why in preview['skipped'] %}<li>– {{ participant_labels.get(label, label) }}: wird nicht übernommen ({{ why }})</li>{% endfor %}
-    </ul>
-    {% for w in preview.get('warnings', []) %}<div class="error-box">{{ w }}</div>{% endfor %}
-  </div>
-  {% if preview['ok'] %}
-  <form method="post" action="{{ url_for('checklist', suffix='/batch') }}" class="actions-row">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <input type="hidden" name="kind" value="{{ batch_kind }}">
-    <input type="hidden" name="version_id" value="{{ batch_version.id if batch_version else '' }}">
-    <input type="hidden" name="step" value="apply">
-    <input type="hidden" name="token" value="{{ token }}">
-    <button type="submit">Übernehmen ({{ preview['ok']|length }})</button>
-    <a class="btn btn-muted" href="{{ url_for('checklist') }}?batch={{ batch_kind }}{{ '&v=' ~ batch_version.id if batch_version }}#sammel">Auswahl ändern</a>
-  </form>
-  {% endif %}
-  {% elif candidates %}
+  {% if candidates %}
+  {% set save_label = {'consent': 'Zustimmung speichern', 'vnb_notified': 'Meldung speichern',
+                       'vnb_confirmed': 'Bestätigung speichern'}[batch_kind] %}
   <form method="post" action="{{ url_for('checklist', suffix='/batch') }}" class="form-card">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="kind" value="{{ batch_kind }}">
     <input type="hidden" name="version_id" value="{{ batch_version.id if batch_version else '' }}">
-    <input type="hidden" name="step" value="preview">
     <div class="field checkbox-row"><input type="checkbox" id="sel_all"
          onclick="for (const c of document.querySelectorAll('.sel-one')) c.checked = this.checked">
       <label for="sel_all" style="margin:0">Alle auswählen ({{ candidates|length }})</label></div>
@@ -115,7 +91,6 @@
     <div class="field checkbox-row"><input type="checkbox" class="sel-one" id="sel_{{ a.id }}" name="sel_{{ a.id }}">
       <label for="sel_{{ a.id }}" style="margin:0">{{ participant_labels.get(a.participant_id, a.participant_id) }}</label></div>
     {% endfor %}
-    <p class="field-hint">Ein Häkchen wählt nur aus. Gespeichert wird erst nach der Vorschau mit «Übernehmen».</p>
     <div class="field"><label for="batch_date">{{ spec.date_label }}</label><input type="date" id="batch_date" name="batch_date" required></div>
     {% if batch_kind == 'vnb_confirmed' %}
     <div class="field"><label for="effective_start">Bestätigter Beginn (Monatserster)</label><input type="date" id="effective_start" name="effective_start" required></div>
@@ -127,7 +102,9 @@
     <div class="field checkbox-row"><input type="checkbox" id="confirm_common_document" name="confirm_common_document" required>
       <label for="confirm_common_document" style="margin:0">Der gemeinsame Nachweis belegt die ausdrückliche Zustimmung jedes ausgewählten Teilnehmers.</label></div>
     {% endif %}
-    <button type="submit">Vorschau</button>
+    <button type="submit">{{ save_label }}</button>
+    <p class="field-hint">Speichert sofort für die angekreuzten Teilnehmer. Wer schon erfasst ist oder nicht passt,
+      wird nicht übernommen und oben mit Grund aufgeführt. Ein Versehen beim Teilnehmer unter «{{ 'Zustimmung korrigieren' if batch_kind == 'consent' else 'Mitgliedschaft und EBL korrigieren' }}» ändern.</p>
   </form>
   {% else %}
   <p class="ts">Für diese Aktion ist bei keinem Teilnehmer etwas offen.</p>

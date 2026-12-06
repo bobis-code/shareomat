@@ -1266,6 +1266,12 @@ Monatstabelle auf «Messdaten»):
 Beide verwenden dieselben Werte wie die Abrechnung (`load_official_values()`: neueste Lieferung
 je Viertelstunde, Stornos, kein Ersatz eines plausibilisierten Werts durch einen vorläufigen).
 
+Seit 0.6.60 (ADR-0033) liest «Summen & Auswertung» eine **Tagestabelle**: Jeder Tag wird einmal
+gerechnet, sobald seine Lieferung eintrifft (im Hintergrund, in ganzen Wh, nie gerundet), statt bei
+jedem Aufruf alle Lieferungen neu auszupacken. Solange für den gewählten Zeitraum noch etwas
+verarbeitet wird, rechnet die Seite wie bisher aus den Lieferungen; die Startseite zeigt dann
+«Messdaten werden verarbeitet». Die Abrechnung liest weiterhin direkt die Lieferungen.
+
 ### Stand 20.11.2026: weitere Lieferungen, Quittung, Löschen
 
 Ausgewertet nur lesend mit einer Kopie der Shareomat-Sicherung vom 20.11.2026; die Kopie wurde

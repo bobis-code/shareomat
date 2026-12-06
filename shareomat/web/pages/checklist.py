@@ -14,10 +14,10 @@ Part of:
 
 Notes:
     GET  /checklist                       overview (?f=filter &q=search &m=YYYY-MM &p=participant)
-    GET  /checklist?batch=<kind>&v=<id>    selection form of a collective action (&t=<token>: preview)
-    POST /checklist/batch                 step=preview: check and park the selection under a one-time token
-                                          step=apply:   apply exactly the previewed selection (token used once)
-                                          kind=notice:  step=send sends the e-mails / creates the letters
+    GET  /checklist?batch=<kind>&v=<id>    selection form of a collective action (&t=<token>: notice preview)
+    POST /checklist/batch                 consent, vnb_notified, vnb_confirmed: stored at once
+                                          kind=notice:  step=preview parks the selection under a one-time token,
+                                          step=send sends the e-mails / creates the letters
                                           (from the form or after the preview), step=test sends one
                                           e-mail of the preview to an address of the operator's choice
     GET  /checklist/notice-pdf?t=&a=      PDF of a previewed notice (served by the web server itself)
@@ -26,9 +26,12 @@ Notes:
 
     The per-participant forms post to the existing endpoints (participants,
     meters, contract) with return_to=checklist, so there is one set of
-    business rules, uploads and permissions. Ticking a box in a collective
-    action only selects; nothing is stored before "Übernehmen" after the
-    preview, and a token can be applied once only (no double submit).
+    business rules, uploads and permissions. Consent and the grid operator's
+    report and confirmation record something that already happened: the
+    collective form stores at once, with the same rules as the single forms
+    (operator, 06.12.2026: there is nothing to preview). Every value is
+    write-once, so a second submit stores nothing again; mistakes are undone
+    with the participant's «… korrigieren» forms (audit log).
 
     The contract notice is different: it is not just recorded, Shareomat
     produces it (shareomat.core.delivery.notice_mail). "Vorschau" shows each
@@ -64,7 +67,6 @@ from shareomat.database.participant_contract import (
     NOTICE_METHODS,
     ParticipantContractError,
     apply_batch,
-    preview_batch,
 )
 from shareomat.models.contract_notice import NOTICE_METHOD_EMAIL, SENDABLE_NOTICE_METHODS
 from shareomat.security.context import current_principal
@@ -411,9 +413,9 @@ def handle_get(ctx: RequestContext) -> str:
         batch_version = get_contract_version(ctx.db_path, version_id) if version_id else None
         candidates = _batch_candidates(checklist, batch_kind, version_id)
         token = ctx.query.get("t") or ""
-        parked = _peek(token) if token else None
+        parked = _peek(token) if token and batch_kind == "notice" else None
         if parked and parked["kind"] == batch_kind:
-            preview = _notice_preview(ctx.db_path, parked) if batch_kind == "notice" else parked
+            preview = _notice_preview(ctx.db_path, parked)
         else:
             token = ""
 
@@ -438,7 +440,7 @@ def handle_get(ctx: RequestContext) -> str:
 
 
 def handle_post(ctx: RequestContext) -> str | None:
-    """Collective actions (preview, then apply once) and the review confirmation."""
+    """Collective actions (stored at once; the notice with preview and send) and the review confirmation."""
     base = url_for(ctx.ingress_path, "checklist")
     if len(ctx.segments) == 2 and ctx.segments[0] == "review":
         try:
@@ -484,32 +486,26 @@ def handle_post(ctx: RequestContext) -> str | None:
             back = url_for(ctx.ingress_path, "contract", suffix=f"/participants/{int(assignment)}/declaration") +                 "?batch=notice" + (f"&v={version_id}" if version_id else "")
         return _notice_post(ctx, version_id, back)
 
-    if ctx.form.get("step") == "apply":
-        parked = _take(ctx.form.get("token") or "")
-        if parked is None or parked["kind"] != kind:
-            raise FormError("Die Vorschau ist abgelaufen oder wurde bereits übernommen — bitte neu auswählen.")
-        try:
-            result = apply_batch(ctx.db_path, kind, parked["assignment_ids"], recorded_by=_recorded_by(),
-                                 **parked["values"])
-        except ParticipantContractError as exc:
-            raise FormError(str(exc))
-        message = f"{BATCH_KINDS[kind]['title']}: für {len(result.done)} Teilnehmer gespeichert (Sammel-Nr. {result.batch_id})."
-        if result.skipped:
-            message += " Nicht übernommen: " + _named(ctx.db_path, result.skipped) + "."
-        get_state().set_flash(message, ok=True)
-        return base
-
+    # Consent, EBL report and EBL confirmation record what already happened:
+    # stored at once, no preview. Each value is write-once, so a second
+    # submit stores nothing again; a mistake is undone with «… korrigieren».
     ids = _selected_ids(ctx)
     if not ids:
         raise FormError("Bitte mindestens einen Teilnehmer auswählen.")
     values = _batch_values(ctx, kind)
     try:
-        checked = preview_batch(ctx.db_path, kind, ids, **values)
+        result = apply_batch(ctx.db_path, kind, ids, recorded_by=_recorded_by(), **values)
     except ParticipantContractError as exc:
         raise FormError(str(exc))
-    token = _park({"kind": kind, "version_id": version_id, "assignment_ids": [a for a, _ in checked.ok],
-                   "values": values, "ok": checked.ok, "skipped": checked.skipped})
-    return f"{back}&t={token}"
+    title = BATCH_KINDS[kind]["title"]
+    if result.done:
+        message = f"{title}: für {len(result.done)} Teilnehmer gespeichert (Sammel-Nr. {result.batch_id})."
+    else:
+        message = f"{title}: nichts gespeichert."
+    if result.skipped:
+        message += " Nicht übernommen: " + _named(ctx.db_path, result.skipped) + "."
+    get_state().set_flash(message, ok=bool(result.done) and not result.skipped)
+    return base
 
 
 def notice_preview_for(db_path, token: str, assignment_id: int) -> tuple[dict, object] | None:
