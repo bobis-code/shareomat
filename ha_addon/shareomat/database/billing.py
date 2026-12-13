@@ -425,24 +425,29 @@ def _collect_official_for_period(
         soft.append(f"{estimated} Viertelstunde(n) enthalten Ersatzwerte des Netzbetreibers (Qualität 56).")
     if data.downgrades:
         soft.append(f"{data.downgrades} vorläufige Werte kamen nach bereits plausibilisierten an und wurden nicht übernommen.")
-    soft.extend(_e31_crosscheck(db_path, start_dt, end_dt, data, decoded))
+    e31_points, e31_notes = _e31_crosscheck(db_path, start_dt, end_dt, data, decoded)
+    soft.extend(e31_points)
+    notes.extend(e31_notes)
 
     sources = [BillingSourceFile(filename=name, sha256=sha, origin="sdat") for sha, name in sorted(data.sources.items())]
     return readings, sources, hard, soft, splits, notes
 
 
-def _e31_crosscheck(db_path: Path, start_dt: datetime, end_dt: datetime, e66, decoded: dict | None = None) -> list[str]:
-    """E31 aggregates against the sum of all E66 series of the LEG (§25). Only a hint, never blocking.
+def _e31_crosscheck(db_path: Path, start_dt: datetime, end_dt: datetime, e66,
+                    decoded: dict | None = None) -> tuple[list[str], list[str]]:
+    """E31 aggregates against the sum of all E66 series of the LEG (§25): (check points, notes). Never hard.
 
     Compared per local day (operator, 13.12.2026: monthly sums did not say what differs): days with E31 but
     without any E66 value (their LEG energy is not billed), days with E66 but without E31 (no check possible)
-    and days with both whose sums differ.
+    and days with both whose sums differ. A day whose sums differ by at most 0.001 kWh (the SDAT resolution)
+    in every flow is rounding of the grid operator: a note, like Total vs. LEG + Rest (ADR-0037). More stays
+    a check point.
     """
     from shareomat.database.sdat_store import load_official_values
 
     e31 = load_official_values(db_path, start_dt, end_dt, document_type="E31", decoded=decoded)
     if not e31.values:
-        return ["Keine E31-Summen des Netzbetreibers für den Zeitraum vorhanden (Kontrolle nicht möglich)."]
+        return ["Keine E31-Summen des Netzbetreibers für den Zeitraum vorhanden (Kontrolle nicht möglich)."], []
     sums66 = _daily_sums(e66.values)
     sums31 = _daily_sums(e31.values)
     days66 = {day for day, _, _ in sums66}
@@ -471,7 +476,7 @@ def _e31_crosscheck(db_path: Path, start_dt: datetime, end_dt: datetime, e66, de
                       "möglich).")
 
     largest: dict[date, Decimal] = {}
-    flows: set[tuple[str, str]] = set()
+    flows_of: dict[date, set[tuple[str, str]]] = {}
     for key in set(sums66) | set(sums31):
         day, direction, energy_type = key
         if day not in days66 or day not in days31:
@@ -479,16 +484,27 @@ def _e31_crosscheck(db_path: Path, start_dt: datetime, end_dt: datetime, e66, de
         difference = abs(sums66.get(key, Decimal(0)) - sums31.get(key, Decimal(0)))
         if difference:
             largest[day] = max(largest.get(day, Decimal(0)), difference)
-            flows.add((direction, energy_type))
-    if largest:
-        ordered = sorted(largest.items())
+            flows_of.setdefault(day, set()).add((direction, energy_type))
+    rounding = {day: value for day, value in largest.items() if value <= _SDAT_RESOLUTION_KWH}
+    differing = {day: value for day, value in largest.items() if value > _SDAT_RESOLUTION_KWH}
+    notes = []
+    for days, kind in ((differing, "points"), (rounding, "notes")):
+        if not days:
+            continue
+        ordered = sorted(days.items())
         shown = ", ".join(f"{_day_ranges([day])} ({value} kWh)" for day, value in ordered[:10])
         if len(ordered) > 10:
             shown += f" und {len(ordered) - 10} weitere Tage"
+        flows = set().union(*(flows_of[day] for day in days))
         flow_names = ", ".join(f"{labels[d]}/{labels[e]}" for d, e in sorted(flows))
-        issues.append(f"E31-Kontrolle: An {len(ordered)} Tag(en) mit E66-Werten weicht die Summe der E66 von E31 ab, "
-                      f"grösste Abweichung {max(largest.values())} kWh ({flow_names}): {shown}.")
-    return issues
+        if kind == "points":
+            issues.append(f"E31-Kontrolle: An {len(ordered)} Tag(en) mit E66-Werten weicht die Summe der E66 von E31 "
+                          f"ab, grösste Abweichung {max(days.values())} kWh ({flow_names}): {shown}.")
+        else:
+            notes.append(f"E31-Kontrolle: An {len(ordered)} Tag(en) weicht die Summe der E66 um höchstens 0.001 kWh "
+                         f"von E31 ab ({flow_names}; Rundung des Netzbetreibers, abgerechnet werden die E66-Werte): "
+                         f"{shown}.")
+    return issues, notes
 
 
 def _daily_sums(values: dict) -> dict[tuple[date, str, str], Decimal]:

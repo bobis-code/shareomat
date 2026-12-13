@@ -20,9 +20,10 @@ THIRD = MONTH_START + timedelta(days=2)          # 03.12.2026 00:00 local
 AREA = "12Y-TESTAREA000X"
 
 
-def _gappy_month(db, tmp, producer_gap: int = 46, e31_differs: bool = True) -> None:
+def _gappy_month(db, tmp, producer_gap: int = 46, e31_differs: bool = True, e31_value: str = "1.501") -> None:
     """Monthly delivery with values for 03.–04.12. only, the producer lacks the last `producer_gap` quarter
-    hours of 04.12.; E31 for 01.–03.12., one quarter hour of 03.12. 0.001 kWh more LEG energy than E66."""
+    hours of 04.12.; E31 for 01.–03.12., one quarter hour of 03.12. with `e31_value` LEG energy instead of
+    1.500 (0.001 kWh more = rounding since 0.6.64, ADR-0037)."""
     n = 2 * SLOTS
     series = leg_day(["2.000"] * n, ["1.500"] * n, ["3.000"] * n, ["1.500"] * n, start=THIRD)
     for s in series:
@@ -32,7 +33,7 @@ def _gappy_month(db, tmp, producer_gap: int = 46, e31_differs: bool = True) -> N
     m = 3 * SLOTS
     consumer_local = ["1.500"] * m
     if e31_differs:
-        consumer_local[2 * SLOTS + 5] = "1.501"
+        consumer_local[2 * SLOTS + 5] = e31_value
     e31 = leg_day(["2.000"] * m, consumer_local, ["3.000"] * m, ["1.500"] * m, start=MONTH_START)
     for s in e31:
         s.point = AREA
@@ -84,15 +85,16 @@ def test_day_ranges_are_short_and_carry_the_year_only_across_a_year():
 
 
 def test_e31_check_compares_per_day(leg):
+    """0.001 kWh on 03.12. was a check point with 0.6.62; since 0.6.64 (ADR-0037) more than rounding is."""
     db, runtime, tmp = leg
-    _gappy_month(db, tmp)
+    _gappy_month(db, tmp, e31_value="1.510")
     e31 = [i for i in _soft(db, runtime) if i.startswith("E31-Kontrolle")]
     assert e31 == [
         "E31-Kontrolle: Für 01.12.–02.12. fehlen die E66-Werte; laut E31 gab es dort LEG-Energie "
         "(Verbrauch 288.000 kWh, Einspeisung 288.000 kWh). Sie wird nicht abgerechnet.",
         "E31-Kontrolle: Für 04.12. fehlen die E31-Summen (Kontrolle dort nicht möglich).",
         "E31-Kontrolle: An 1 Tag(en) mit E66-Werten weicht die Summe der E66 von E31 ab, grösste Abweichung "
-        "0.001 kWh (Verbrauch/LEG-Energie, Verbrauch/Restenergie): 03.12. (0.001 kWh).",
+        "0.010 kWh (Verbrauch/LEG-Energie, Verbrauch/Restenergie): 03.12. (0.010 kWh).",
     ]
 
 

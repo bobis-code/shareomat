@@ -41,7 +41,7 @@ def _reason_events(db, run_id) -> int:
 
 def test_the_check_points_of_a_gappy_month_become_three_rows_and_none_is_lost(leg):
     db, runtime, tmp = leg
-    _gappy_month(db, tmp)
+    _gappy_month(db, tmp, e31_value="1.510")
     soft = _soft(db, runtime)
     review = billing_review.build_review([], soft, [])
     assert [(r.key, r.title) for r in review.rows] == [
@@ -53,12 +53,12 @@ def test_the_check_points_of_a_gappy_month_become_three_rows_and_none_is_lost(le
     missing = review.rows[0]
     assert len(missing.messages) == 4                         # 2 metering points, «Nicht abgerechnet», E31
     assert missing.period == "ganze Tage 01.12.–02.12.; teilweise 04.12. (46 Viertelstunden)"
-    assert "bei 2 Messpunkt(en)" in missing.description
+    assert missing.description == ("Der Netzbetreiber hat für diese Zeit bei 2 Messpunkt(en) keine Werte geliefert. "
+                                   "Die betroffenen Viertelstunden werden für alle Teilnehmer nicht abgerechnet.")
     # each source with its own days: E31 knows only the days without any E66 value
-    assert missing.effect == ("Nicht abgerechnete LEG-Energie: laut E31 288.000 kWh für 01.12.–02.12.; laut "
-                              "Einzelwerten (E66) mindestens 69.000 kWh LEG-Energie, für 192 Viertelstunde(n) "
-                              "unbekannt.")
-    assert review.rows[1].period == "1 betroffener Tag" and "0.001 kWh" in review.rows[1].effect
+    assert missing.effect == ("Menge: 288.000 kWh LEG-Energie laut E31 für 01.12.–02.12.; übrige Viertelstunden "
+                              "laut Einzelwerten (E66) mindestens 69.000 kWh.")
+    assert review.rows[1].period == "1 betroffener Tag" and "0.010 kWh" in review.rows[1].effect
     assert review.rows[2].period == "04.12."
     assert review.open_rows == review.soft_rows and not review.releasable
 
@@ -93,7 +93,7 @@ def test_the_period_title_and_the_completeness_per_day(leg):
     db, runtime, tmp = leg
     assert billing_review.period_label(date(2026, 11, 1), date(2026, 11, 30)) == "November 2026"
     assert billing_review.period_label(date(2026, 11, 2), date(2026, 11, 30)) == "02.11.2026 – 30.11.2026"
-    _gappy_month(db, tmp)
+    _gappy_month(db, tmp, e31_value="1.510")
     preview = billing.compute_billing_preview(db, runtime, FIRST, LAST)
     done = billing_review.completeness(preview.meter_days, FIRST, LAST)
     assert (done.days, done.complete, done.percent) == (4, 1, 25)
@@ -111,12 +111,68 @@ def test_a_day_is_incomplete_as_soon_as_one_metering_point_lacks_a_quarter_hour(
     assert (done.days, done.complete, done.incomplete) == (3, 1, [date(2026, 12, 1), date(2026, 12, 3)])
 
 
+def test_each_fact_of_missing_data_is_said_once(leg):
+    """Operator, 13.12.2026 (November: whole days without E66, E31 covers them): «sind Infos doppelt»."""
+    db, runtime, tmp = leg
+    _gappy_month(db, tmp, producer_gap=0, e31_value="1.510")
+    [missing] = [r for r in billing_review.build_review([], _soft(db, runtime), []).rows if r.key == "missing"]
+    assert missing.period == "ganze Tage 01.12.–02.12."
+    assert missing.effect == "Menge: 288.000 kWh LEG-Energie (laut E31)."
+    shown = " ".join((missing.period, missing.description, missing.effect, missing.measure))
+    assert shown.count("01.12.–02.12.") == 1 and shown.count("nicht abgerechnet") == 1
+    assert "keine Werte geliefert" not in missing.effect
+
+
+def test_amounts_from_the_e66_alone():
+    def row(amount):
+        return billing_review.build_review([], [
+            "Messpunkt CH9999 (Bezug): 4 von 96 Viertelstunden ohne Messwert (teilweise 08.11. (4)). Beim "
+            "Netzbetreiber nachfordern oder Beitritt / bestätigten LEG-Start prüfen.",
+            f"Nicht abgerechnet: 4 Viertelstunde(n) mit fehlenden Werten des Netzbetreibers (teilweise 08.11. (4)), "
+            f"für alle Teilnehmer ({amount}). Freigabe nur mit Begründung."], []).rows[0]
+    assert row("zusammen 1.500 kWh LEG-Energie").effect == "Menge: 1.500 kWh LEG-Energie."
+    assert row("mindestens 1.500 kWh LEG-Energie, für 2 Viertelstunde(n) unbekannt").effect == \
+        "Menge: mindestens 1.500 kWh LEG-Energie, für 2 Viertelstunde(n) unbekannt."
+    unknown = row("LEG-Energie unbekannt, der Netzbetreiber hat keine Werte geliefert")
+    assert unknown.effect == "Menge unbekannt: keine Werte und keine E31-Summen des Netzbetreibers für diese Zeit."
+    assert unknown.period == "teilweise 08.11. (4 Viertelstunden)"
+
+
+def test_rounding_between_e31_and_e66_is_a_note_more_is_a_check_point(leg):
+    """0.6.64 (ADR-0037): up to 0.001 kWh per day and flow is rounding, like Total vs. LEG + Rest."""
+    db, runtime, tmp = leg
+    _gappy_month(db, tmp)                                      # 03.12.: 0.001 kWh
+    availability = billing.compute_billing_preview(db, runtime, FIRST, LAST).availability
+    assert not any("weicht die Summe der E66" in i for i in availability.blocking_issues)
+    assert ("E31-Kontrolle: An 1 Tag(en) weicht die Summe der E66 um höchstens 0.001 kWh von E31 ab "
+            "(Verbrauch/LEG-Energie, Verbrauch/Restenergie; Rundung des Netzbetreibers, abgerechnet werden die "
+            "E66-Werte): 03.12. (0.001 kWh).") in availability.notes
+    review = billing_review.build_review([], _soft(db, runtime), availability.notes)
+    assert "e31_diff" not in [r.key for r in review.rows]
+    [rounding] = [r for r in review.rows if r.key == "note:rounding"]
+    assert any(m.startswith("E31-Kontrolle") for m in rounding.messages)
+
+    _gappy_month(db, tmp, e31_value="1.502")                   # same days imported again: 0.002 kWh
+    availability = billing.compute_billing_preview(db, runtime, FIRST, LAST).availability
+    assert any("grösste Abweichung 0.002 kWh" in i for i in availability.blocking_issues)
+    assert not any(n.startswith("E31-Kontrolle") for n in availability.notes)
+
+
+def test_an_empty_reason_field_says_what_belongs_there(leg):
+    db, runtime, tmp = leg
+    _gappy_month(db, tmp, e31_value="1.510")
+    page = _get(_draft(db, runtime))
+    assert 'placeholder="z. B. Für diese Tage hat der Netzbetreiber keine Werte geliefert; nachgefordert am …"' in page
+    rows = billing_review.build_review([], ["Etwas Neues."], ["Hinweis"]).rows
+    assert rows[0].hint == "Warum wird trotzdem freigegeben?" and rows[1].hint == ""
+
+
 # ── preview ──
 
 
 def test_the_preview_shows_the_table_without_reason_fields(leg):
     db, runtime, tmp = leg
-    _gappy_month(db, tmp)
+    _gappy_month(db, tmp, e31_value="1.510")
     page = billing_page.handle_get(RequestContext(method="GET", ingress_path="", segments=["preview"],
                                                   query={"period_start": str(FIRST), "period_end": str(LAST)}))
     assert "Fehlende Messdaten" in page and "E31-/E66-Abweichungen" in page and "E31-Kontrolle nicht möglich" in page
@@ -152,7 +208,7 @@ def test_a_hard_point_is_shown_and_never_gets_a_reason_field(leg):
 
 def test_take_over_edit_and_release_row_by_row(leg):
     db, runtime, tmp = leg
-    _gappy_month(db, tmp)
+    _gappy_month(db, tmp, e31_value="1.510")
     run_id = _draft(db, runtime)
     page = _get(run_id)
     for key in ("missing", "e31_diff", "e31_missing"):
@@ -207,7 +263,7 @@ def test_take_over_edit_and_release_row_by_row(leg):
 
 def test_an_empty_reason_takes_it_back_and_only_rows_with_a_reason_field_take_one(leg):
     db, runtime, tmp = leg
-    _gappy_month(db, tmp)
+    _gappy_month(db, tmp, e31_value="1.510")
     run_id = _draft(db, runtime)
     with pytest.raises(Redirect):
         _post(run_id, "review", reason__missing="Grund", apply="missing")
@@ -227,7 +283,7 @@ def test_an_empty_reason_takes_it_back_and_only_rows_with_a_reason_field_take_on
 def test_reasons_belong_to_this_very_computation(leg):
     """A later draft with the same id (SQLite may reuse it after a delete) never inherits reasons."""
     db, runtime, tmp = leg
-    _gappy_month(db, tmp)
+    _gappy_month(db, tmp, e31_value="1.510")
     run_id = _draft(db, runtime)
     with pytest.raises(Redirect):
         _post(run_id, "review", reason__missing="Grund", apply="missing")
@@ -240,7 +296,7 @@ def test_reasons_belong_to_this_very_computation(leg):
 def test_a_reason_from_0662_reads_back_per_row(leg):
     """Released with 0.6.62's per-point form: «N. point / Begründung: …» shows in the rows."""
     db, runtime, tmp = leg
-    _gappy_month(db, tmp)
+    _gappy_month(db, tmp, e31_value="1.510")
     run_id = _draft(db, runtime)
     points = _soft(db, runtime)
     text = "\n".join(f"{n}. {p}\n   Begründung: Grund {n}" for n, p in enumerate(points, start=1))

@@ -7,6 +7,8 @@ Angenommen (13.12.2026, Entscheid des Betreibers). Gebaut in 0.6.62.
 Punkt 4 (Häkchen und Begründung je Prüfpunkt) ist ersetzt durch ADR-0036 (Prüfung und Freigabe als Tabelle,
 0.6.63). Die übrigen Punkte gelten.
 
+Punkt 3: Abweichungen bis 0.001 kWh pro Tag und Fluss sind seit 0.6.64 ein Hinweis (Rundung), siehe ADR-0037.
+
 Verhältnis zu anderen ADRs:
 
 * **ADR-0001:** gilt. Eine Abrechnung, die je freigegeben war, wird nie geändert und nie gelöscht.

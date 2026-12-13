@@ -161,6 +161,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0036](ADR-0036-pruefung-und-freigabe-als-tabelle.md) —
   Prüfung und Freigabe als Tabelle: Prüfpunkte nach Ursache gruppiert, Begründung je Zeile mit «Übernehmen»
   bis zur Freigabe änderbar, harte Punkte ohne Übersteuerung; Vorschau und Abrechnung neu aufgebaut
+* [ADR-0037](ADR-0037-e31-rundung-als-hinweis.md) —
+  E31-/E66-Abweichung bis 0.001 kWh pro Tag und Fluss ist Rundung (Hinweis), mehr bleibt Prüfpunkt;
+  Beispiele im Begründungsfeld
 
 ## Verbindlichkeit
 

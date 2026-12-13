@@ -56,6 +56,13 @@ _SOFT_KINDS = (
     ("unconfirmed", "Beitritt nicht bestätigt", (r"^Beitritt vom Netzbetreiber noch nicht bestätigt",)),
     ("leg_start", "LEG-Start nicht erfasst", (r"LEG-Start ist unter",)),
 )
+# Examples in the empty reason field (operator, 13.12.2026: «sonst weiss der User gar nicht, was dort hinein soll»).
+_HINTS = {
+    "missing": "z. B. Für diese Tage hat der Netzbetreiber keine Werte geliefert; nachgefordert am …",
+    "monthly": "z. B. Keine Monatslieferung erhalten; Anfrage beim Netzbetreiber vom … noch unbeantwortet",
+    "e31_diff": "z. B. Abweichung beim Netzbetreiber angefragt am …; abgerechnet werden die Einzelwerte (E66)",
+    "e31_missing": "z. B. Der Netzbetreiber hat für diese Tage keine E31-Summen geliefert",
+}
 _HARD_TITLES = (
     (r"keine Messwerte für .+ im ganzen Zeitraum", "Keine Messdaten"),
     (r"keine offiziellen E66-Daten", "Keine Messdaten des Netzbetreibers"),
@@ -85,6 +92,7 @@ class ReviewRow:
     effect: str = ""
     measure: str = ""
     reason: str = ""
+    hint: str = ""                     # example in the empty reason field: what belongs there
 
     @property
     def done(self) -> bool:
@@ -148,30 +156,43 @@ def _kind_of(message: str) -> tuple[str, str] | None:
     return None
 
 
+def _e66_amount(clause: str) -> str:
+    """The amount in a «Nicht abgerechnet» point: "X kWh", "mindestens X kWh …" or "" (unknown)."""
+    if "unbekannt, der Netzbetreiber" in clause:
+        return ""
+    return clause.removeprefix("zusammen ")
+
+
 def _describe_missing(row: ReviewRow) -> None:
+    """Each fact once (operator, 13.12.2026: «sind Infos doppelt»): period, what is missing, how much."""
     left = next((m for m in row.messages if m.startswith("Nicht abgerechnet")), "")
     e31 = next((m for m in row.messages if m.startswith("E31-Kontrolle")), "")
     meters = {_search(r"^Messpunkt (\S+) ", m) for m in row.messages if m.startswith("Messpunkt")}
     e31_days = _search(r"^E31-Kontrolle: Für (.+?) fehlen die E66-Werte", e31)
-    row.period = _search(r"Netzbetreibers \((.*?)\), für alle Teilnehmer", left) or e31_days
-    row.period = re.sub(r"\((\d+)\)", r"(\1 Viertelstunden)", row.period)
+    period = _search(r"Netzbetreibers \((.*?)\), für alle Teilnehmer", left) or e31_days
+    row.period = re.sub(r"\((\d+)\)", r"(\1 Viertelstunden)", period)
     if meters:
-        row.description = (f"Für diese Zeit fehlen Werte des Netzbetreibers bei {len(meters)} Messpunkt(en). Diese "
-                           "Viertelstunden werden für alle Teilnehmer nicht abgerechnet.")
+        row.description = (f"Der Netzbetreiber hat für diese Zeit bei {len(meters)} Messpunkt(en) keine Werte "
+                           "geliefert. Die betroffenen Viertelstunden werden für alle Teilnehmer nicht abgerechnet.")
     else:
-        row.description = "Für diese Tage hat der Netzbetreiber keine Einzelwerte (E66) geliefert."
-    # What is left out, from each source for its own days: E31 only covers the days without any E66 value.
-    amounts = []
+        row.description = ("Der Netzbetreiber hat für diese Tage keine Einzelwerte (E66) geliefert; sie werden "
+                           "nicht abgerechnet.")
+    # How much is left out, each source for its own days: E31 only covers the days without any E66 value.
+    e66 = _e66_amount(_search(r"für alle Teilnehmer \((.*)\)\. Freigabe", left)) if left else ""
+    whole = not left or period in (f"ganze Tage {e31_days}", f"ganzer Tag {e31_days}")
     by_e31 = _search(r"LEG-Energie \(Verbrauch ([\d.]+) kWh", e31)
-    if by_e31:
-        amounts.append(f"laut E31 {by_e31} kWh für {e31_days}")
-    elif "keine LEG-Energie" in e31:
-        amounts.append(f"laut E31 keine für {e31_days}")
-    from_e66 = _search(r"für alle Teilnehmer \((.*)\)\. Freigabe", left)
-    if from_e66:
-        amounts.append(f"laut Einzelwerten (E66) {from_e66}")
-    if amounts:
-        row.effect = "Nicht abgerechnete LEG-Energie: " + "; ".join(amounts) + "."
+    if e31 and whole:
+        row.effect = (f"Menge: {by_e31} kWh LEG-Energie (laut E31)." if by_e31
+                      else "Laut E31 gab es in dieser Zeit keine LEG-Energie.")
+    elif e31:
+        first = f"{by_e31} kWh LEG-Energie laut E31" if by_e31 else "laut E31 keine LEG-Energie"
+        known = _search(r"([\d.]+) kWh", e66)        # its unknown quarter hours include the E31 days: not repeated
+        rest = f"mindestens {known} kWh" if known else "unbekannt"
+        row.effect = f"Menge: {first} für {e31_days}; übrige Viertelstunden laut Einzelwerten (E66) {rest}."
+    elif e66:
+        row.effect = f"Menge: {e66}."
+    else:
+        row.effect = "Menge unbekannt: keine Werte und keine E31-Summen des Netzbetreibers für diese Zeit."
     row.measure = "Beim Netzbetreiber nachfordern oder Beitritt / bestätigten LEG-Start prüfen."
 
 
@@ -244,6 +265,7 @@ def build_review(hard: list[str], soft: list[str], notes: list[str], reasons: di
     for row in rows:
         if row.severity == SOFT:
             row.reason = reasons.get(row.key, "")
+            row.hint = _HINTS.get(row.key, "Warum wird trotzdem freigegeben?")
 
     rounding = [n for n in notes if "Rundung" in n]
     if rounding:

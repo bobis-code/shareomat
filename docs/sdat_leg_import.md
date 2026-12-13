@@ -1273,6 +1273,8 @@ Freigaberegeln sind unverändert.
 * Energie-Clearing im SDAT-Modus je Viertelstunde: bezogene minus gelieferte LEG-Energie darf
   höchstens 0.0005 kWh je gerundetem Wert abweichen. Das ist die Rundung, nur ein Hinweis. Mehr
   sperrt.
+* E31-Kontrolle (ab 0.6.64, ADR-0037): weicht die Tagessumme der E66 in jedem Fluss um höchstens
+  0.001 kWh von E31 ab, ist das Rundung, nur ein Hinweis. Mehr braucht weiterhin eine Begründung.
 
 Die offiziellen Werte stehen unter **Energie & Analyse → Analyse** (seit 0.6.20; vorher als
 Monatstabelle auf «Messdaten»):

@@ -58,7 +58,7 @@
     <td class="bl-col-reason">
       {% if row.severity == 'soft' %}
         {% if editable %}
-        <textarea class="bl-reason" name="reason__{{ row.key }}" rows="3" placeholder="Begründung eingeben …"
+        <textarea class="bl-reason" name="reason__{{ row.key }}" rows="3" placeholder="{{ row.hint or 'Begründung eingeben …' }}"
                   aria-label="Begründung zu {{ row.title }}">{{ row.reason }}</textarea>
         {% elif row.reason %}<div class="bl-reason-text">{{ row.reason }}</div>
         {% else %}<span class="ts">—</span>{% endif %}
