@@ -497,6 +497,9 @@ class _Handler(BaseHTTPRequestHandler):
             # Forms of the control page post to the existing pages and come back here (fixed target, own LEG key).
             key = form.get("return_leg", "")
             redirect_to = self._automation_address(ingress_path, key) + "#" + quote(form.get("return_anchor", ""), safe="")
+        if redirect_to is None and form.get("return_to") == "invoice_settings":
+            # The bank-account forms: an error stays on the settings tab, where it can be read (ADR-0038).
+            redirect_to = url_for(ingress_path, "invoices") + "?tab=settings"
         if redirect_to is None and form.get("return_to") == "checklist":
             # Forms on the checklist post to the existing pages and come back here.
             # Only this fixed target is accepted (no open redirect).

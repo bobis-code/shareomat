@@ -97,3 +97,9 @@ Abgelehnt werden müssen weiterhin:
 
 `tests/test_synthetic_schema18.py` rechnet die freigegebenen Läufe der eingefrorenen
 Testdatenbank nach. Der Fingerabdruck muss gleich bleiben.
+
+## Rundung auf 1 Rappen (ADR-0039)
+
+Beträge bleiben auf 1 Rappen gerundet, keine 5-Rappen-Rundung (Entscheid des Betreibers vom
+13.12.2026, mit Rechtsgrundlagen in ADR-0039). Eine andere Rundung bräuchte ein neues ADR und eine Regel für
+die Rundungsdifferenz in der Rappenabstimmung.

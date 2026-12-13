@@ -481,7 +481,8 @@ def test_invoices_page_workflow(db_path, runtime):
     assert "keine Gewähr" in preview and "für ihre Richtigkeit verantwortlich" in preview   # user checks every document
 
     settings = invoices_page.handle_get(RequestContext(method="GET", ingress_path="", query={"tab": "settings"}))
-    assert "nicht eingerichtet" in settings and "Bankdaten fehlen" in settings and QR_SVG not in settings
+    assert "nicht eingerichtet" in settings and "Bankdaten fehlen" in settings
+    assert "Scan-Test (CHF 1.00)" not in settings and "Fiktiver Musterzahlteil" in settings   # QR only fictitious (ADR-0038)
     form = {"csrf_token": csrf, "payee": "LEG Test Konto", "street": "Dorfstrasse", "building": "1",
             "postal_code": "4000", "city": "Basel", "country": "CH", "contact_email": "leg@example.ch"}
     with pytest.raises(FormError, match="IBAN ungültig"):

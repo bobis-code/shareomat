@@ -51,7 +51,8 @@ kann nichts ändern.
 ## 5. Gut zu wissen
 
 - Für Änderungen am **Bankkonto** fragt Shareomat noch einmal nach dem Passwort, wenn die letzte Eingabe
-  mehr als 10 Minuten her ist.
+  mehr als 10 Minuten her ist. Das **Bestätigen** des Bankkontos verlangt das Passwort immer (ab 0.6.65,
+  ADR-0038).
 - Nach vielen falschen Passwörtern ist die Anmeldung **auf diesem Gerät** für 15 Minuten gesperrt. Das Konto
   selbst wird nie gesperrt, andere Geräte können sich weiter anmelden.
 - Wer was gemacht hat, steht im Änderungsprotokoll. Darum hat jede Person am besten ein eigenes Konto: Bei einem

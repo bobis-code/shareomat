@@ -140,7 +140,8 @@ Stand am echten Add-on:
 * **Darstellung:** WeasyPrint stellt manche CSS-Regeln anders dar als ein Browser (Flexbox im
   Zahlteil). Needs verification: Muster-PDF aus dem echten Add-on öffnen, im
   SIX-Validierungsportal prüfen und mit einer Banking-App scannen, bevor echte Belege
-  hinausgehen.
+  hinausgehen. Nachtrag 13.12.2026 (ADR-0038): Im SIX-Portal sind nur fiktive Daten erlaubt;
+  dort nur den fiktiven Musterzahlteil prüfen, das Muster mit dem eigenen Konto nur scannen.
 * **Schriftzuordnung:** Assumption: fontconfig ordnet «Arial»/«Helvetica» Liberation Sans zu.
   Weil keine andere Schrift installiert ist, gibt es keinen anderen Ersatz. Needs verification
   im Muster-PDF.

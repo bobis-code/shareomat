@@ -91,6 +91,7 @@ from shareomat.database.invoicing import (
     sample_document,
     sample_payment_part,
     save_payment_profile,
+    six_sample_payment_part,
     set_reminder_block,
 )
 from shareomat.leg_const import BILLING_STATUS_RELEASED
@@ -196,6 +197,8 @@ def pdf_download(db_path, segments: list[str], query: dict) -> tuple[str, bytes]
             except InvoicingError as exc:
                 raise FormError(str(exc))
             return f"{'Rechnung' if doc.is_invoice else 'Gutschrift'}_{doc.number}.pdf", render_pdf(sample_document_page(doc))
+        if kind == "six":
+            return "Muster_fiktiv_SIX-Validierung.pdf", render_pdf(six_sample_pdf_page(db_path))
         return "Muster_PDF-Test.pdf", render_pdf(sample_pdf_page(db_path))
     if len(segments) != 2 or segments[1] != "pdf" or not segments[0].isdigit():
         raise FormError("Unbekannter Beleg.")
@@ -207,6 +210,15 @@ def sample_document_page(doc: BillingDocument) -> str:
     """The print page of a sample document (Max Muster) with an unmistakable MUSTER stamp."""
     return jinja_env.get_template("invoices/print.html").render(
         title=f"Muster {doc.number}", body=doc.snapshot_html, sha256=doc.snapshot_sha256, stamp=_SAMPLE_STAMP,
+        for_pdf=True)
+
+
+def six_sample_pdf_page(db_path) -> str:
+    """The fictitious payment part (no real bank data) for the SIX validation portal (ADR-0038)."""
+    body = jinja_env.get_template("invoices/pdf_six_sample.html").render(
+        sample=six_sample_payment_part(db_path), today=local_today())
+    return jinja_env.get_template("invoices/print.html").render(
+        title="Fiktives Muster – SIX-Validierung", body=body, sha256="– (fiktives Muster, kein Beleg)", stamp="",
         for_pdf=True)
 
 
@@ -260,6 +272,7 @@ def handle_get(ctx: RequestContext) -> str:
             payouts=payouts, offsets=REMINDER_OFFSETS_DAYS, profile=profile, iban=format_iban(profile.iban),
             profile_status=payment_profile_status(ctx.db_path), status_labels=PROFILE_STATUS_LABELS,
             sample=sample_payment_part(ctx.db_path) if tab == "settings" else None,
+            six_sample=six_sample_payment_part(ctx.db_path) if tab == "settings" else None,
         )
 
     if len(ctx.segments) == 3 and ctx.segments[0] == "runs" and ctx.segments[2] == "preview":
@@ -272,7 +285,7 @@ def handle_get(ctx: RequestContext) -> str:
         blocked = payment_problems(ctx.db_path) if any(p["doc_type"] == DOC_TYPE_INVOICE for p in planned) else []
         return render_page(
             "invoices/issue_preview.html", ctx, "invoices", run_id=run_id, problems=problems, planned=planned,
-            payment_blocked=blocked, label=_run_label(ctx, run_id),
+            payment_blocked=blocked, profile_status=payment_profile_status(ctx.db_path), label=_run_label(ctx, run_id),
             override_reason=get_billing_run(ctx.db_path, run_id).run.release_override_reason,
             fingerprint=documents_fingerprint(planned), changes=recipient_changes(ctx.db_path, run_id),
             total_invoices=sum((p["amount"] for p in planned if p["doc_type"] == DOC_TYPE_INVOICE), Decimal(0)),
@@ -492,6 +505,18 @@ def handle_post(ctx: RequestContext) -> str | None:
         raise FormError(str(exc))
 
 
+def _require_password(ctx: RequestContext) -> None:
+    """Confirming the bank account always asks for the password (ADR-0038). The 10-minute window alone hid the
+    field when the page was shown and refused the confirmation when the scan took longer (13.12.2026)."""
+    from shareomat.database.auth import verify_user_password
+    from shareomat.security.context import current_principal
+
+    principal = current_principal()
+    if principal is not None and not verify_user_password(ctx.db_path, principal.user_id,
+                                                          ctx.form.get("confirm_password", "")):
+        raise FormError("Zur Sicherheit bitte Ihr Shareomat-Passwort eingeben, um das Bankkonto zu bestätigen.")
+
+
 def _handle_post(ctx: RequestContext) -> str | None:
     if ctx.segments == ["settings"]:
         f = ctx.form
@@ -508,6 +533,7 @@ def _handle_post(ctx: RequestContext) -> str | None:
     if ctx.segments == ["settings", "confirm"]:
         if not (form_bool(ctx, "bank_matched") and form_bool(ctx, "scan_tested")):
             raise FormError("Bitte beide Punkte bestätigen (Bankabgleich und Scan-Test).")
+        _require_password(ctx)
         confirm_payment_profile(ctx.db_path, version=ctx.form.get("version", ""))
         pending = _pending_runs(ctx)
         if pending:

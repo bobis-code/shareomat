@@ -108,13 +108,18 @@
     <span class="status-pill {{ 'status-pill-active' if profile_status == 'ready' else 'status-pill-inactive' }}">{{ status_labels[profile_status] }}</span></h2>
   <ol class="ts" style="margin:.3rem 0 0 1.1rem">
     <li>Bankkontoinhaber, seine Adresse (wie bei der Bank geführt) und IBAN eintragen und speichern.</li>
-    <li>Den Musterzahlteil unten drucken bzw. am Bildschirm im <a href="https://validation.iso-payments.ch/qrrechnung/page/disclaimer" target="_blank" rel="noopener">SIX-Validierungsportal</a>
-      prüfen und mit einer Banking-App scannen (nicht bezahlen).</li>
-    <li>Bestätigen — erst dann erstellt Shareomat Rechnungen. Jede spätere Änderung verlangt eine neue Bestätigung.</li>
+    <li>Den Musterzahlteil unten am Bildschirm oder als PDF mit einer Banking-App scannen und prüfen, ob Empfänger,
+      IBAN und Betrag stimmen. Nicht bezahlen, in der App abbrechen.</li>
+    <li>Gleich danach bestätigen, mit Ihrem Passwort — erst dann erstellt Shareomat Rechnungen. Jede spätere Änderung
+      verlangt eine neue Bestätigung.</li>
   </ol>
+  <p class="ts" style="margin-top:6px">Den Musterzahlteil mit Ihren echten Bankdaten <strong>nicht</strong> im
+    SIX-Validierungsportal hochladen: Dort sind laut Nutzungsbedingungen nur fiktive Daten erlaubt. Dafür gibt es
+    weiter unten einen fiktiven Musterzahlteil (freiwillig).</p>
 </div>
 <form class="form-card" method="post" action="{{ url_for('invoices', suffix='/settings') }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="return_to" value="invoice_settings">
   <h2>Bankkonto für die Zahlungen der Bezüger</h2>
   <div class="field">
     <label for="contact_email">Kontakt-E-Mail auf Rechnungen</label>
@@ -166,11 +171,12 @@
   <form method="post" action="{{ url_for('invoices', suffix='/settings/confirm') }}" style="margin-top:10px">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="version" value="{{ profile.version }}">
+    <input type="hidden" name="return_to" value="invoice_settings">
     <label style="display:block"><input type="checkbox" name="bank_matched" required> Kontoinhaber, Adresse und IBAN
       stimmen mit den Bankunterlagen überein.</label>
-    <label style="display:block"><input type="checkbox" name="scan_tested" required> Musterzahlteil im
-      SIX-Validierungsportal geprüft und mit einer Banking-App gescannt.</label>
-  {% if needs_password_confirm %}
+    <label style="display:block"><input type="checkbox" name="scan_tested" required> Musterzahlteil mit einer
+      Banking-App gescannt: Empfänger, IBAN und Betrag stimmen.</label>
+  {% if current_user %}
   <div class="field">
     <label for="confirm_password_confirm">Ihr Shareomat-Passwort (zur Bestätigung)</label>
     <input type="password" id="confirm_password_confirm" name="confirm_password" autocomplete="current-password" required>
@@ -185,6 +191,17 @@
 </div>
 {% else %}
 <div class="card">{% set qr = none %}{% set qr_missing = true %}<div style="overflow-x:auto">{% include "invoices/qr_payment_part.html" %}</div></div>
+{% endif %}
+{% if six_sample %}
+<details class="card">
+  <summary><strong>Fiktiver Musterzahlteil für das SIX-Validierungsportal (freiwillig)</strong></summary>
+  <p class="ts" style="margin-top:8px">Nur erfundene Daten («Muster LEG», «Max Muster», Beispiel-IBAN), erzeugt mit
+    demselben Programmteil wie Ihre Rechnungen. Diesen Zahlteil dürfen Sie im
+    <a href="https://validation.iso-payments.ch/qrrechnung/page/disclaimer" target="_blank" rel="noopener">SIX-Validierungsportal</a>
+    prüfen lassen. Er sagt nichts über Ihre eigenen Bankdaten; die prüft der Scan mit der Banking-App oben.</p>
+  <div style="overflow-x:auto;background:#fff;padding:4mm 0">{% set qr = six_sample %}{% include "invoices/qr_payment_part.html" %}</div>
+  <p class="ts"><a href="{{ url_for('invoices', suffix='/sample/pdf') }}?kind=six" target="_blank">Fiktives Muster als PDF öffnen</a></p>
+</details>
 {% endif %}
 <div class="card">
   <h2>Begriffe</h2>

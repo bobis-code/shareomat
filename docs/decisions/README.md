@@ -164,6 +164,12 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0037](ADR-0037-e31-rundung-als-hinweis.md) —
   E31-/E66-Abweichung bis 0.001 kWh pro Tag und Fluss ist Rundung (Hinweis), mehr bleibt Prüfpunkt;
   Beispiele im Begründungsfeld
+* [ADR-0038](ADR-0038-bankkonto-bestaetigen-ohne-echte-daten-bei-six.md) —
+  Bankkonto bestätigen mit Banking-App-Scan und immer mit Passwort; Fehler bleiben auf «Einstellungen»;
+  «noch nicht bestätigt» statt «Bankdaten fehlen»; im SIX-Portal nur ein fiktiver Musterzahlteil
+* [ADR-0039](ADR-0039-betraege-auf-1-rappen-keine-5-rappen-rundung.md) —
+  Beträge bleiben auf 1 Rappen gerundet, keine 5-Rappen-Rundung (Abklärung des Betreibers: Art. 1 WZG,
+  bargeldlos keine Pflicht, Art. 19f/19g StromVV ohne Rundungsvorschrift)
 
 ## Verbindlichkeit
 

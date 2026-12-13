@@ -1,0 +1,6 @@
+{# Body of the fictitious sample for the SIX validation portal (ADR-0038): no real bank data, no document. #}
+<h2>Fiktives Muster – für das SIX-Validierungsportal</h2>
+<p>Erstellt am {{ today.strftime('%d.%m.%Y') }} von Shareomat. Alle Angaben sind erfunden («Muster LEG», «Max Muster»,
+  Beispiel-IBAN); der Zahlteil entsteht mit demselben Programmteil wie die Rechnungen.</p>
+<p><strong>Kein Beleg, nicht bezahlen.</strong></p>
+{% set qr = sample %}{% include "invoices/qr_payment_part.html" %}

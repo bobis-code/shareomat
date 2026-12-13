@@ -82,6 +82,7 @@ from shareomat.core.payments.swiss_qr import (
     SwissQrPayload,
     format_iban,
     iban_is_valid,
+    is_qr_iban,
     normalize_iban,
     reference_for,
     reference_type_for,
@@ -242,8 +243,12 @@ def payment_profile_status(db_path: Path) -> str:
 
 
 def confirm_payment_profile(db_path: Path, *, version: str) -> None:
-    """The user confirms: account holder/address matched with the bank, sample payment part passed the SIX
-    validation portal and a banking-app scan. Bound to the profile version that was shown."""
+    """The user confirms: account holder/address matched with the bank and the sample payment part was
+    scanned with a banking app. Bound to the profile version that was shown.
+
+    Not the SIX validation portal: its terms allow only fictitious data there (ADR-0038); the fictitious
+    sample for it is six_sample_payment_part.
+    """
     profile = get_payment_profile(db_path)
     if payment_profile_status(db_path) == PROFILE_MISSING:
         raise InvoicingError("Zuerst gültige Zahlungsangaben speichern.")
@@ -261,8 +266,8 @@ def payment_problems(db_path: Path) -> list[str]:
         return ["Bankdaten fehlen – nicht versandbereit: Kontoinhaber, Adresse und IBAN unter "
                 "Rechnungen › Zahlungsangaben erfassen."]
     if status == PROFILE_CHECK:
-        return ["Zahlungsangaben noch nicht bestätigt: Musterzahlteil mit dem SIX-Validierungsportal und einer "
-                "Banking-App prüfen, dann unter Rechnungen › Zahlungsangaben bestätigen."]
+        return ["Zahlungsangaben noch nicht bestätigt: Musterzahlteil mit einer Banking-App scannen, dann unter "
+                "Rechnungen › Einstellungen bestätigen."]
     return []
 
 
@@ -280,6 +285,28 @@ def sample_payment_part(db_path: Path) -> PaymentPartView | None:
 SAMPLE_RECIPIENT = {"label": "Max Muster", "address_line": "Musterweg 24", "postal_code": "9999",
                     "city": "Musterdorf", "email": ""}
 SAMPLE_QR_MESSAGE = "MUSTER - nicht bezahlen - Test aus Shareomat"
+
+# Fictitious account for the SIX validation portal, whose terms allow only fictitious data (ADR-0038): the
+# example IBAN and the example QR-IBAN the tests use since 0.6.x. Assumption: published example numbers, not
+# anybody's account (Needs verification). The QR-IBAN makes the sample take the same path (SCOR or QRR
+# reference) as an operator account that is a QR-IBAN.
+SIX_SAMPLE_IBAN = "CH9300762011623852957"
+SIX_SAMPLE_QR_IBAN = "CH4431999123000889012"
+SIX_SAMPLE_CREDITOR = QrAddress(name="Muster LEG", street="Musterstrasse", building="1", postal_code="9999",
+                                city="Musterort", country="CH")
+
+
+def six_sample_payment_part(db_path: Path) -> PaymentPartView:
+    """A payment part with fictitious data only, built exactly like a real invoice's, for the SIX validation
+    portal. Uses a QR-IBAN when the operator's own account is one, so both take the same path."""
+    own = get_payment_profile(db_path).iban
+    iban = SIX_SAMPLE_QR_IBAN if own and is_qr_iban(own) else SIX_SAMPLE_IBAN
+    ref_type, reference = reference_for(iban, "TEST0001")
+    return PaymentPartView(SwissQrPayload.build(
+        iban=iban, creditor=SIX_SAMPLE_CREDITOR, amount=Decimal("1.00"),
+        debtor=_debtor(SAMPLE_RECIPIENT["label"], SAMPLE_RECIPIENT["address_line"],
+                       SAMPLE_RECIPIENT["postal_code"], SAMPLE_RECIPIENT["city"]),
+        reference_type=ref_type, reference=reference, message="Fiktives Muster - SIX-Validierung"))
 
 
 def sample_document(db_path: Path, doc_type: str, render: Renderer, *, today: date | None = None) -> BillingDocument:
@@ -617,7 +644,8 @@ def _planned_documents(db_path: Path, run_id: int, render: Renderer, today: date
     run = detail.run
     creditor = _creditor(db_path, today, run.period_start, run.period_end)
     profile = get_payment_profile(db_path)
-    ready = payment_profile_status(db_path) == PROFILE_READY
+    status = payment_profile_status(db_path)
+    ready = status == PROFILE_READY
     community = get_community(db_path)
     recipients = _recipients(conn, run_id)
     active = {r["participant_code_snapshot"] for r in conn.execute(
@@ -661,7 +689,8 @@ def _planned_documents(db_path: Path, run_id: int, render: Renderer, today: date
             "item": item, "run": run, "recipient": recipient, "creditor": creditor,
             "community_name": community.name if community else run.community_name,
             "contact_email": profile.contact_email or creditor["email"], "qr": qr,
-            "qr_missing": is_invoice and not ready, "replaces": replaces,
+            "qr_missing": is_invoice and not ready, "qr_unconfirmed": is_invoice and status == PROFILE_CHECK,
+            "replaces": replaces,
         })
         planned.append({"item": item, "doc_type": doc_type, "number": number, "due": due, "amount": amount,
                         "recipient": recipient, "address": address, "html": html,
@@ -1290,7 +1319,12 @@ def month_overview(db_path: Path, *, run_id: int | None = None, today: date | No
     summary["credits_chf"] = sum((-i.net_amount_chf for i in detail.line_items if i.net_amount_chf < 0), Decimal(0))
     needs_bank = summary["invoices_chf"] > 0
 
-    if needs_bank and payment_profile_status(db_path) != PROFILE_READY:
+    bank_status = payment_profile_status(db_path) if needs_bank else PROFILE_READY
+    if bank_status == PROFILE_CHECK:
+        step("bank", "Bankkonto bestätigen", "blocked" if released and missing else "idle",
+             "Kontoinhaber, Adresse und IBAN sind erfasst: den Musterzahlteil mit einer Banking-App scannen und "
+             "bestätigen.", "Bankkonto bestätigen", "invoices", "", "?tab=settings")
+    elif bank_status != PROFILE_READY:
         step("bank", "Bankkonto einrichten", "blocked" if released and missing else "idle",
              "Einmalig: Kontoinhaber, Adresse und IBAN erfassen und mit dem Musterzahlteil prüfen.",
              "Bankkonto einrichten", "invoices", "", "?tab=settings")

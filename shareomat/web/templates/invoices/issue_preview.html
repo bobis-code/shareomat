@@ -19,9 +19,16 @@
 {% endif %}
 {% if payment_blocked %}
 <div class="card">
+  {% if profile_status == 'check' %}
+  <div class="error-box" style="margin-top:0"><strong>Zahlungsangaben noch nicht bestätigt.</strong>
+    Kontoinhaber, Adresse und IBAN sind erfasst. Die Belege können Sie schon ansehen; erstellen lassen sie sich
+    erst, wenn Sie den Musterzahlteil mit einer Banking-App gescannt und bestätigt haben.
+    <div class="actions-row"><a class="btn" href="{{ url_for('invoices') }}?tab=settings&amp;next={{ run_id }}">Bankkonto bestätigen</a></div></div>
+  {% else %}
   <div class="error-box" style="margin-top:0"><strong>Bankdaten fehlen – nicht versandbereit.</strong>
     Die Belege können Sie schon ansehen; erstellen lassen sie sich erst mit eingerichtetem Bankkonto.
     <div class="actions-row"><a class="btn" href="{{ url_for('invoices') }}?tab=settings&amp;next={{ run_id }}">Bankkonto einrichten</a></div></div>
+  {% endif %}
 </div>
 {% endif %}
 {% if changes %}

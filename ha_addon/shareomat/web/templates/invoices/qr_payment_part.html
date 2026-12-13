@@ -53,7 +53,12 @@
 {% elif qr_missing %}
 <div class="qr-bill qr-missing" style="width:210mm;height:105mm;box-sizing:border-box;border:0.4mm dashed #999;background:#f3f3f3;color:#555;font-family:Arial,Helvetica,sans-serif;display:flex;align-items:center;justify-content:center;text-align:center">
   <div><strong style="font-size:12pt">Swiss QR-Zahlteil</strong><br><br>
+    {% if qr_unconfirmed %}
+    <span style="color:#b91c1c;font-weight:bold">Zahlungsangaben noch nicht bestätigt</span><br>
+    Wird nach der Bestätigung unter Rechnungen › Einstellungen<br>mit Empfänger, Betrag und Rechnungsreferenz erzeugt.</div>
+    {% else %}
     <span style="color:#b91c1c;font-weight:bold">Bankdaten fehlen – nicht versandbereit</span><br>
     Wird nach Eingabe und Bestätigung einer gültigen IBAN<br>mit Empfänger, Betrag und Rechnungsreferenz erzeugt.</div>
+    {% endif %}
 </div>
 {% endif %}
