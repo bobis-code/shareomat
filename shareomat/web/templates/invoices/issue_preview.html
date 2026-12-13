@@ -11,7 +11,8 @@
 {% else %}
 {% if override_reason %}
 <div class="card">
-  <div class="error-box" style="margin-top:0"><strong>Abrechnung mit Begründung freigegeben:</strong> {{ override_reason }}
+  <div class="error-box" style="margin-top:0"><strong>Abrechnung mit Begründung freigegeben:</strong>
+    <div style="white-space:pre-line;margin-top:4px">{{ override_reason }}</div>
     <div class="ts" style="margin-top:6px">Offene Prüfpunkte, zum Beispiel Viertelstunden ohne Werte des Netzbetreibers,
       sind nicht abgerechnet. Belege vor dem Versand prüfen; versendet wird nur von Hand.</div></div>
 </div>

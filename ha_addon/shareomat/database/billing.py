@@ -27,7 +27,9 @@ Notes:
     existing billing_records/billing_sources rows, only the run's status.
     There is no function that updates billing_records after creation —
     that is what makes "a released run can't be overwritten" true by
-    construction, not just by convention.
+    construction, not just by convention. The only deletion is that of a
+    discarded draft, one that was never released (delete_discarded_draft,
+    ADR-0035); a run that was ever released is never deleted.
 
     Since schema 19 (ADR-0012) the price of each day comes from the contract
     version in force (billing_run_prices records which one applied where),
@@ -127,6 +129,48 @@ def _slots_in_local_day(day: date) -> int:
     start = datetime.combine(day, time.min, tzinfo=_TZ).astimezone(timezone.utc)
     end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=_TZ).astimezone(timezone.utc)
     return int((end - start).total_seconds() // (SLOT_MINUTES * 60))
+
+
+def _day_ranges(days) -> str:
+    """Days as short ranges for a message, e.g. "01.11.–06.11., 09.11." (with the year if they span two)."""
+    ordered = sorted(set(days))
+    fmt = "%d.%m." if len({day.year for day in ordered}) <= 1 else "%d.%m.%Y"
+    ranges: list[list[date]] = []
+    for day in ordered:
+        if ranges and day == ranges[-1][1] + timedelta(days=1):
+            ranges[-1][1] = day
+        else:
+            ranges.append([day, day])
+    parts = []
+    for first, last in ranges:
+        parts.append(first.strftime(fmt) if first == last else f"{first.strftime(fmt)}–{last.strftime(fmt)}")
+    return ", ".join(parts)
+
+
+def _missing_by_day(days, present_slots) -> dict[date, int]:
+    """Quarter hours without a value per local day, only for the days that lack any."""
+    counted: dict[date, int] = {}
+    for slot in present_slots:
+        day = _local_day(slot)
+        counted[day] = counted.get(day, 0) + 1
+    missing = {day: _slots_in_local_day(day) - counted.get(day, 0) for day in days}
+    return {day: count for day, count in missing.items() if count > 0}
+
+
+def _where_missing(missing_by_day: dict[date, int]) -> str:
+    """Where quarter hours are missing: whole days as ranges, partial days with their count (operator, 13.12.2026:
+    a count alone does not say what is missing)."""
+    whole = [day for day, count in missing_by_day.items() if count >= _slots_in_local_day(day)]
+    partial = sorted((day, count) for day, count in missing_by_day.items() if count < _slots_in_local_day(day))
+    parts = []
+    if whole:
+        parts.append(f"ganze Tage {_day_ranges(whole)}" if len(whole) > 1 else f"ganzer Tag {_day_ranges(whole)}")
+    if partial:
+        shown = ", ".join(f"{_day_ranges([day])} ({count})" for day, count in partial[:10])
+        if len(partial) > 10:
+            shown += f" und {len(partial) - 10} weitere Tage"
+        parts.append(f"teilweise {shown}")
+    return "; ".join(parts)
 
 
 def _round4(value: float) -> Decimal:
@@ -388,26 +432,72 @@ def _collect_official_for_period(
 
 
 def _e31_crosscheck(db_path: Path, start_dt: datetime, end_dt: datetime, e66, decoded: dict | None = None) -> list[str]:
-    """E31 aggregates against the sum of all E66 series of the LEG (§25). Only a hint, never blocking."""
+    """E31 aggregates against the sum of all E66 series of the LEG (§25). Only a hint, never blocking.
+
+    Compared per local day (operator, 13.12.2026: monthly sums did not say what differs): days with E31 but
+    without any E66 value (their LEG energy is not billed), days with E66 but without E31 (no check possible)
+    and days with both whose sums differ.
+    """
     from shareomat.database.sdat_store import load_official_values
 
     e31 = load_official_values(db_path, start_dt, end_dt, document_type="E31", decoded=decoded)
     if not e31.values:
         return ["Keine E31-Summen des Netzbetreibers für den Zeitraum vorhanden (Kontrolle nicht möglich)."]
-    sums66: dict[tuple[str, str], Decimal] = {}
-    sums31: dict[tuple[str, str], Decimal] = {}
-    for (_, direction, energy_type, _), official in e66.values.items():
-        sums66[(direction, energy_type)] = sums66.get((direction, energy_type), Decimal(0)) + official.value
-    for (_, direction, energy_type, _), official in e31.values.items():
-        sums31[(direction, energy_type)] = sums31.get((direction, energy_type), Decimal(0)) + official.value
+    sums66 = _daily_sums(e66.values)
+    sums31 = _daily_sums(e31.values)
+    days66 = {day for day, _, _ in sums66}
+    days31 = {day for day, _, _ in sums31}
     labels = {"consumption": "Verbrauch", "production": "Einspeisung", "total": "Total", "local": "LEG-Energie",
               "residual": "Restenergie"}
     issues = []
-    for key in sorted(set(sums66) | set(sums31)):
-        a, b = sums66.get(key, Decimal(0)), sums31.get(key, Decimal(0))
-        if a != b:
-            issues.append(f"E31-Kontrolle {labels[key[0]]}/{labels[key[1]]}: Summe E66 {a} kWh ≠ E31 {b} kWh.")
+
+    without_e66 = days31 - days66
+    if without_e66:
+        local: dict[str, Decimal] = {}
+        for (day, direction, energy_type), value in sums31.items():
+            if day in without_e66 and energy_type == "local":
+                local[direction] = local.get(direction, Decimal(0)) + value
+        if any(local.values()):
+            shown = ", ".join(f"{labels[direction]} {value} kWh" for direction, value in sorted(local.items()))
+            issues.append(f"E31-Kontrolle: Für {_day_ranges(without_e66)} fehlen die E66-Werte; laut E31 gab es "
+                          f"dort LEG-Energie ({shown}). Sie wird nicht abgerechnet.")
+        else:
+            issues.append(f"E31-Kontrolle: Für {_day_ranges(without_e66)} fehlen die E66-Werte; laut E31 gab es "
+                          "dort keine LEG-Energie.")
+
+    without_e31 = days66 - days31
+    if without_e31:
+        issues.append(f"E31-Kontrolle: Für {_day_ranges(without_e31)} fehlen die E31-Summen (Kontrolle dort nicht "
+                      "möglich).")
+
+    largest: dict[date, Decimal] = {}
+    flows: set[tuple[str, str]] = set()
+    for key in set(sums66) | set(sums31):
+        day, direction, energy_type = key
+        if day not in days66 or day not in days31:
+            continue
+        difference = abs(sums66.get(key, Decimal(0)) - sums31.get(key, Decimal(0)))
+        if difference:
+            largest[day] = max(largest.get(day, Decimal(0)), difference)
+            flows.add((direction, energy_type))
+    if largest:
+        ordered = sorted(largest.items())
+        shown = ", ".join(f"{_day_ranges([day])} ({value} kWh)" for day, value in ordered[:10])
+        if len(ordered) > 10:
+            shown += f" und {len(ordered) - 10} weitere Tage"
+        flow_names = ", ".join(f"{labels[d]}/{labels[e]}" for d, e in sorted(flows))
+        issues.append(f"E31-Kontrolle: An {len(ordered)} Tag(en) mit E66-Werten weicht die Summe der E66 von E31 ab, "
+                      f"grösste Abweichung {max(largest.values())} kWh ({flow_names}): {shown}.")
     return issues
+
+
+def _daily_sums(values: dict) -> dict[tuple[date, str, str], Decimal]:
+    """Official values summed per (local day, direction, energy type), over all metering points or grid areas."""
+    sums: dict[tuple[date, str, str], Decimal] = {}
+    for (_, direction, energy_type, slot), official in values.items():
+        key = (_local_day(slot), direction, energy_type)
+        sums[key] = sums.get(key, Decimal(0)) + official.value
+    return sums
 
 
 def _base_config(db_path: Path, runtime: RuntimeConfig, days: list[date]):
@@ -497,11 +587,13 @@ def compute_billing_preview(
     # export series, a prosumer/storage both — "no value" is never treated as 0 kWh.
     role_of = {m.meter_id: m.role for m in list_meters(db_path)}
     expected_slots: dict[str, int] = {}
+    expected_days: dict[str, list[date]] = {}
     for day in days:
         if tariffs_by_day.get(day) is None:
             continue
         for meter_id in eligible_by_day[day]:
             expected_slots[meter_id] = expected_slots.get(meter_id, 0) + _slots_in_local_day(day)
+            expected_days.setdefault(meter_id, []).append(day)
     for meter_id, expected in sorted(expected_slots.items()):
         for direction in _REQUIRED_CHANNELS.get(role_of.get(meter_id, ""), ("import", "export")):
             present = len(present_channels.get((meter_id, direction), ()))
@@ -512,9 +604,11 @@ def compute_billing_preview(
                 # A missing value is never billed as a value: the quarter hour is left out for the whole LEG
                 # (_incomplete_slots). Releasable only with a written reason (operator, 28.11.2026; until then
                 # a hard issue, review 20.11.2026).
+                missing = _missing_by_day(expected_days[meter_id], present_channels.get((meter_id, direction), ()))
                 soft.append(
-                    f"Messpunkt {meter_id} ({label}): {expected - present} von {expected} Viertelstunden ohne Messwert."
-                    " Beim Netzbetreiber nachfordern oder Beitritt / bestätigten LEG-Start prüfen."
+                    f"Messpunkt {meter_id} ({label}): {expected - present} von {expected} Viertelstunden ohne Messwert"
+                    f" ({_where_missing(missing)}). Beim Netzbetreiber nachfordern oder Beitritt / bestätigten "
+                    "LEG-Start prüfen."
                 )
     incomplete_slots = _incomplete_slots(days, tariffs_by_day, eligible_by_day, role_of, billable)
     billed = [r for r in billable if r.slot_start not in incomplete_slots]
@@ -527,9 +621,20 @@ def compute_billing_preview(
                 side = sides.setdefault(r.slot_start, [Decimal(0), Decimal(0)])
                 side[0 if r.direction == "import" else 1] += Decimal(str(splits[key].local_kwh))
         left_out_kwh = sum((max(received, supplied) for received, supplied in sides.values()), Decimal(0))
+        # Without any value of the grid operator the LEG energy is unknown, not 0 (operator, 13.12.2026).
+        unknown = len(incomplete_slots) - len(sides)
+        if unknown == 0:
+            amount = f"zusammen {left_out_kwh:.3f} kWh LEG-Energie"
+        elif not sides:
+            amount = "LEG-Energie unbekannt, der Netzbetreiber hat keine Werte geliefert"
+        else:
+            amount = f"mindestens {left_out_kwh:.3f} kWh LEG-Energie, für {unknown} Viertelstunde(n) unbekannt"
+        missing: dict[date, int] = {}
+        for slot in incomplete_slots:
+            missing[_local_day(slot)] = missing.get(_local_day(slot), 0) + 1
         soft.append(
-            f"Nicht abgerechnet: {len(incomplete_slots)} Viertelstunde(n) mit fehlenden Werten des Netzbetreibers, "
-            f"für alle Teilnehmer (zusammen {left_out_kwh:.3f} kWh LEG-Energie). Freigabe nur mit Begründung."
+            f"Nicht abgerechnet: {len(incomplete_slots)} Viertelstunde(n) mit fehlenden Werten des Netzbetreibers "
+            f"({_where_missing(missing)}), für alle Teilnehmer ({amount}). Freigabe nur mit Begründung."
         )
     if days_without_tariff:
         hard.append(
@@ -1383,6 +1488,36 @@ def cancel_billing_run(db_path: Path, run_id: int) -> BillingRun:
             raise BillingWorkflowError("Stornierung nicht möglich — der Status wurde zwischenzeitlich geändert.")
     logger.info("Billing: cancelled run %d", run_id)
     return get_billing_run(db_path, run_id).run
+
+
+def delete_discarded_draft(db_path: Path, run_id: int) -> None:
+    """Delete a discarded draft (cancelled, never released) with everything stored for it.
+
+    Operator, 13.12.2026: discarded drafts interest nobody and must not pile up. A run that was ever
+    released stays, cancelled or not; it never had a document if it was never released, but that is
+    checked as well. The audit log keeps an entry. Afterwards the month counts as open again: the
+    automation may draft it anew (until then a cancelled month stayed the operator's).
+    """
+    with _workflow_transaction(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT r.status, r.released_at, r.version, p.period_start, p.period_end "
+                           "FROM billing_runs r JOIN billing_periods p ON p.id = r.billing_period_id "
+                           "WHERE r.id = ? AND r.community_id = ?", (run_id, _leg(conn))).fetchone()
+        if row is None:
+            raise BillingWorkflowError(f"Abrechnung {run_id} wurde nicht gefunden.")
+        if row["status"] != BILLING_STATUS_CANCELLED or row["released_at"]:
+            raise BillingWorkflowError("Nur verworfene Entwürfe lassen sich löschen — eine Abrechnung, die je "
+                                       "freigegeben war, bleibt erhalten.")
+        if conn.execute("SELECT 1 FROM billing_documents WHERE billing_run_id = ? LIMIT 1", (run_id,)).fetchone():
+            raise BillingWorkflowError("Zu dieser Abrechnung gibt es Belege — sie bleibt erhalten.")
+        conn.execute("DELETE FROM billing_record_meters WHERE billing_record_id IN "
+                     "(SELECT id FROM billing_records WHERE billing_run_id = ?)", (run_id,))
+        for table in ("billing_records", "billing_meter_days", "billing_sources", "billing_run_prices"):
+            conn.execute(f"DELETE FROM {table} WHERE billing_run_id = ?", (run_id,))
+        conn.execute("DELETE FROM billing_runs WHERE id = ?", (run_id,))
+        record_event(conn, "billing_run", run_id, "deleted",
+                     f"verworfener Entwurf {row['period_start']}..{row['period_end']} Version {row['version']}")
+    logger.info("Billing: deleted discarded draft %d", run_id)
 
 
 def money_balance_problems(run: BillingRun, items: list[BillingLineItem]) -> list[str]:

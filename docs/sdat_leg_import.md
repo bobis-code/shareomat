@@ -1253,6 +1253,12 @@ Erste echte Monatsabrechnung (November 2026, Stand 13.12.2026, Dateien nur maski
 * Der neueste Stand der Tageslieferungen ergibt dieselben LEG-Summen wie E31 (07.–30.11.; an 4 Tagen 0.001 kWh
   Rundung). Für den 01.–06.11. enthält E31 LEG-Energie, E66 kamen für diese Tage keine.
 
+**Ab 0.6.62 (ADR-0035):** Die Prüfpunkte nennen die Tage, an denen Viertelstunden fehlen (ganze Tage als
+Bereich, angebrochene mit Anzahl), und «LEG-Energie unbekannt», wenn der Netzbetreiber keine Werte geliefert hat.
+Die E31-Kontrolle vergleicht pro Tag: Tage mit E31 ohne E66 (mit der LEG-Energie laut E31, die nicht abgerechnet
+wird), Tage mit E66 ohne E31, und Tage mit beiden, deren Summen abweichen. Freigegeben wird Punkt für Punkt, jeder
+Prüfpunkt mit Häkchen und eigener Begründung.
+
 **Toleranz ab 0.6.18** (`shareomat/database/billing.py`, `_SDAT_RESOLUTION_KWH`):
 
 * Total − (LEG + Rest) von höchstens 0.001 kWh je Viertelstunde gilt als Rundung. Sie wird als

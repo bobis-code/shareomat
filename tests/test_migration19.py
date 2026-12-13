@@ -11,6 +11,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import re
 import shutil
 import sqlite3
 from datetime import date
@@ -192,11 +193,34 @@ def test_eligibility_per_day_is_the_same_as_with_0635(migrated, reference):
         assert sorted(got.unconfirmed_participants) == expected["unconfirmed"], day
 
 
+_SAID_BY_0635 = (
+    re.compile(r"^Nicht abgerechnet: \d+ Viertelstunde\(n\)"),
+    re.compile(r"^Messpunkt \S+ \(\w+\): \d+ von \d+ Viertelstunden ohne Messwert"),
+    re.compile(r"^E31-Kontrolle"),
+)
+
+
+def _as_0635(issues: list[str]) -> list[str]:
+    """The points reduced to what 0.6.35 said as well: without the days (ADR-0035), E31 lines as one point."""
+    out: list[str] = []
+    for issue in issues:
+        for pattern in _SAID_BY_0635:
+            match = pattern.match(issue)
+            if match:
+                issue = match.group(0)
+                break
+        if not out or out[-1] != issue:
+            out.append(issue)
+    return out
+
+
 def test_every_month_bills_the_same_as_with_0635(migrated, reference, tmp_path):
     """kWh and CHF per participant, money balance, issues and sources of every month (concept 15.5).
 
     Expected and documented deviations: the price label of a period without any billed day; a month without a
-    monthly delivery of the grid operator was a hard issue with 0.6.35 and is a soft one since 0.6.61 (ADR-0034).
+    monthly delivery of the grid operator was a hard issue with 0.6.35 and is a soft one since 0.6.61 (ADR-0034);
+    since 0.6.62 (ADR-0035) missing quarter hours name their days and the E31 check compares per day, so for
+    those points only what 0.6.35 also said is compared (counts, whether an E31 point exists).
     """
     _sql(migrated, "UPDATE memberships SET review_note = ''")
     runtime = _runtime(tmp_path)
@@ -214,7 +238,7 @@ def test_every_month_bills_the_same_as_with_0635(migrated, reference, tmp_path):
         soft = [i for i in p.availability.blocking_issues if i not in p.availability.hard_issues]
         now_soft = [i for i in soft if "liegt keine Monatslieferung" in i]
         assert len(now_soft) == len(expected["hard"]) - len(expected_hard), key
-        assert [i for i in soft if i not in now_soft] == expected["soft"], key
+        assert _as_0635([i for i in soft if i not in now_soft]) == _as_0635(expected["soft"]), key
         assert sorted(s.sha256 for s in p.availability.sources) == expected["sources"], key
         if lines:
             assert p.price_label == expected["tariff_name"], key

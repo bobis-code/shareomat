@@ -277,7 +277,8 @@ def test_e31_crosscheck_is_only_a_hint(leg):
         Series("12Y-TESTAREA000X", "consumption", "local", ["1.400"] * SLOTS)])
     assert _import(db, tmp, "e31.xml", e31).imported
     preview = billing.compute_billing_preview(db, runtime, DAY, DAY)
-    assert any("E31-Kontrolle Verbrauch/LEG-Energie" in issue for issue in preview.availability.blocking_issues)
+    assert any("E31-Kontrolle: An 1 Tag(en) mit E66-Werten" in issue and "Verbrauch/LEG-Energie" in issue
+               for issue in preview.availability.blocking_issues)
     assert not any("E31" in issue for issue in preview.availability.hard_issues)
 
 

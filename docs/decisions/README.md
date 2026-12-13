@@ -155,6 +155,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0034](ADR-0034-abrechnen-ohne-monatslieferung-mit-begruendung.md) —
   fehlt die Monatslieferung des Netzbetreibers, wird mit den Tageslieferungen abgerechnet und nur mit
   Begründung freigegeben; die Startseite wartet nach dem erwarteten Termin nicht mehr
+* [ADR-0035](ADR-0035-pruefpunkte-mit-tagen-freigabe-je-punkt-entwurf-loeschen.md) —
+  Prüfpunkte nennen die fehlenden Tage, E31-Kontrolle pro Tag, Freigabe mit Häkchen und Begründung je Punkt;
+  verworfene Entwürfe (nie freigegeben) lassen sich löschen
 
 ## Verbindlichkeit
 

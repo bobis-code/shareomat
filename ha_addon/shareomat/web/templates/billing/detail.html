@@ -32,7 +32,7 @@
   <div class="grid">
     <div class="tile"><div class="tile-value">
       <span class="status-pill {{ 'status-pill-active' if detail.run.status == 'released' else 'status-pill-inactive' }}">
-        {{ {'draft': 'Entwurf', 'released': 'Freigegeben', 'cancelled': 'Storniert'}.get(detail.run.status, detail.run.status) }}
+        {{ 'Verworfen' if detail.run.status == 'cancelled' and not detail.run.released_at else {'draft': 'Entwurf', 'released': 'Freigegeben', 'cancelled': 'Storniert'}.get(detail.run.status, detail.run.status) }}
       </span>
     </div><div class="tile-label">Status</div></div>
     <div class="tile"><div class="tile-value">{{ detail.run.participant_count }}</div><div class="tile-label">Teilnehmer</div></div>
@@ -49,8 +49,12 @@
     {% if detail.run.released_at %} &middot; Freigegeben am {{ detail.run.released_at|local_time }}{% endif %}
   </div>
   {% if detail.run.release_override_reason %}
-  <div class="error-box">Trotz offener Prüfpunkte freigegeben. Begründung: {{ detail.run.release_override_reason }}
-    <ul>{% for i in detail.run.quality_issues %}<li>{{ i }}</li>{% endfor %}</ul></div>
+  {# Since 0.6.62 the reason names every point with its own reason; older ones are one sentence for all. #}
+  {% set reason = detail.run.release_override_reason %}
+  {% set unlisted = detail.run.quality_issues|reject('in', reason)|list %}
+  <div class="error-box">Trotz offener Prüfpunkte freigegeben. Begründung:
+    <div style="white-space:pre-line;margin-top:4px">{{ reason }}</div>
+    {% if unlisted %}<ul>{% for i in unlisted %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}</div>
   {% endif %}
 
   {% if detail.run.notes %}
@@ -59,23 +63,43 @@
   {% endif %}
 
   {% if detail.run.status == 'draft' %}
+  {% set soft_issues = issues|reject('in', hard_issues)|list %}
+  <form method="post" action="{{ url_for('billing', suffix='/' + detail.run.id|string + '/release') }}" style="margin-top:12px">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if overlap %}
+    <span class="ts" style="color:#b91c1c">Freigabe nicht möglich (Zeitraum schon freigegeben).</span>
+    {% elif detail.run.hard_issues %}
+    <span class="ts" style="color:#b91c1c">Freigabe nicht möglich (nicht übersteuerbare Fehler).</span>
+    {% else %}
+    {% if soft_issues %}
+    <div class="ts"><strong>Freigabe Punkt für Punkt:</strong> jeden Prüfpunkt kontrollieren, abhaken und begründen.
+      Gespeichert wird jeder Punkt mit seiner Begründung.</div>
+    <ol style="margin:.4rem 0 10px 1.2rem;padding:0">
+      {% for i in soft_issues %}
+      <li style="margin-bottom:10px">
+        <div>{{ i }}</div>
+        <label style="display:inline-flex;gap:6px;align-items:center;margin-right:10px">
+          <input type="checkbox" name="checked_{{ loop.index }}" value="1"> geprüft</label>
+        <input type="text" name="reason_{{ loop.index }}" placeholder="Begründung zu Punkt {{ loop.index }}" style="min-width:420px">
+      </li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+    <button type="submit">Freigeben</button>
+    {% endif %}
+  </form>
   <div class="actions-row">
-    <form method="post" action="{{ url_for('billing', suffix='/' + detail.run.id|string + '/release') }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      {% if overlap %}
-      <span class="ts" style="color:#b91c1c">Freigabe nicht möglich (Zeitraum schon freigegeben).</span>
-      {% elif detail.run.hard_issues %}
-      <span class="ts" style="color:#b91c1c">Freigabe nicht möglich (nicht übersteuerbare Fehler).</span>
-      {% else %}
-      {% if issues %}
-      <input type="text" name="override_reason" placeholder="Begründung für Freigabe trotz Prüfpunkten" style="min-width:320px">
-      {% endif %}
-      <button type="submit">Freigeben</button>
-      {% endif %}
-    </form>
     <form method="post" action="{{ url_for('billing', suffix='/' + detail.run.id|string + '/cancel') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <button type="submit" class="btn-danger">Verwerfen</button>
+    </form>
+  </div>
+  {% elif detail.run.status == 'cancelled' and not detail.run.released_at %}
+  <div class="actions-row">
+    <form method="post" action="{{ url_for('billing', suffix='/' + detail.run.id|string + '/delete') }}"
+          onsubmit="return confirm('Verworfenen Entwurf endgültig löschen?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn-danger">Löschen</button>
     </form>
   </div>
   {% elif detail.run.status == 'released' %}

@@ -21,7 +21,7 @@
           <td>{{ r.period_start|local_date }} – {{ r.period_end|local_date }}</td>
           <td>
             <span class="status-pill {{ 'status-pill-active' if r.status == 'released' else 'status-pill-inactive' }}">
-              {{ {'draft': 'Entwurf', 'released': 'Freigegeben', 'cancelled': 'Storniert'}.get(r.status, r.status) }}
+              {{ 'Verworfen' if r.status == 'cancelled' and not r.released_at else {'draft': 'Entwurf', 'released': 'Freigegeben', 'cancelled': 'Storniert'}.get(r.status, r.status) }}
             </span>
           </td>
           <td>{{ r.version }}</td>
@@ -30,7 +30,14 @@
           <td>{{ r.participant_count }}</td>
           <td>{{ r.total_local_kwh }}</td>
           <td>{{ r.total_leg_amount_chf }}</td>
-          <td><a class="btn btn-muted btn-small" href="{{ url_for('billing', suffix='/' + r.id|string) }}">Öffnen</a></td>
+          <td style="white-space:nowrap"><a class="btn btn-muted btn-small" href="{{ url_for('billing', suffix='/' + r.id|string) }}">Öffnen</a>
+            {% if r.status == 'cancelled' and not r.released_at %}
+            <form method="post" action="{{ url_for('billing', suffix='/' + r.id|string + '/delete') }}" style="display:inline"
+                  onsubmit="return confirm('Verworfenen Entwurf endgültig löschen?')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn-danger btn-small">Löschen</button>
+            </form>
+            {% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>

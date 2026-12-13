@@ -158,7 +158,8 @@ data sources").
 * **Additive-only SQL-Migrationen** — eine bestehende Installation muss
   beim Update ohne manuellen Eingriff weiterlaufen.
 * **Unveränderliche freigegebene Abrechnungsläufe** — Korrektur nur über
-  einen neuen Status-Übergang (`cancelled`), nie Überschreiben.
+  einen neuen Status-Übergang (`cancelled`), nie Überschreiben. Gelöscht
+  werden darf nur ein verworfener Entwurf, der nie freigegeben war (ADR-0035).
 * **Degradation statt Absturz** — fehlende/kaputte Konfiguration zeigt eine
   Fehlermeldung im Web-UI (`_serve_degraded`) statt den Container sterben
   zu lassen; eine leere Datenbank zeigt den Setup-Assistenten statt eines
@@ -505,7 +506,7 @@ Konsequenzen. Aktuell:
 * ADR-0014 — Schema 19: Zuordnung mit Zeitraum, Preis nur aus dem Vertrag, selbstprüfende Migration.
 * ADR-0015 — metering.db, Freigabesperre mit Revisionszählern, Sicherung beider Dateien.
 * ADR-0016 — Verbindungen in der Weboberfläche, «Zugangsdaten sichern».
-* ADR-0017 bis ADR-0034: siehe Liste in `docs/decisions/README.md`.
+* ADR-0017 bis ADR-0035: siehe Liste in `docs/decisions/README.md`.
 
 Angenommene ADRs sind dauerhafte Leitplanken für künftige Änderungen, nicht
 nur historische Notizen — siehe `docs/decisions/README.md`, "Verbindlichkeit".

@@ -19,6 +19,7 @@ Notes:
         GET  /<id>                   saved, immutable run detail (link to the data export)
         POST /<id>/release           draft -> released
         POST /<id>/cancel            draft|released -> cancelled
+        POST /<id>/delete            delete a discarded draft (never released, ADR-0035)
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from shareomat.database.billing import (
     BillingWorkflowError,
     cancel_billing_run,
     compute_billing_preview,
+    delete_discarded_draft,
     get_billing_run,
     list_billing_runs,
     overlap_text,
@@ -49,6 +51,33 @@ def _parse_period(ctx: RequestContext, source: dict[str, str]) -> tuple[date, da
     except ValueError:
         raise FormError("Bitte ein gültiges Start- und Enddatum angeben.")
     return period_start, period_end
+
+
+def _release_reason(ctx: RequestContext, run_id: int) -> str:
+    """The written reason of a release: each open check point ticked and given its own reason.
+
+    Operator, 13.12.2026: one reason for all points was not enough ("gezielt freigeben"). Stored as one
+    text, point by point, in the existing field (release_override_reason). With hard issues there is
+    nothing to give a reason for: release_billing_run refuses them itself.
+    """
+    try:
+        run = get_billing_run(ctx.db_path, run_id).run
+    except BillingWorkflowError:
+        return ""
+    if run.hard_issues:
+        return ""
+    soft = [issue for issue in run.quality_issues if issue not in run.hard_issues]
+    lines, open_points = [], []
+    for number, issue in enumerate(soft, start=1):
+        reason = ctx.form.get(f"reason_{number}", "").strip()
+        if ctx.form.get(f"checked_{number}") != "1" or not reason:
+            open_points.append(str(number))
+            continue
+        lines.append(f"{number}. {issue}\n   Begründung: {reason}")
+    if open_points:
+        raise FormError("Freigabe nicht möglich — Prüfpunkt " + ", ".join(open_points)
+                        + " ist nicht abgehakt und begründet.")
+    return "\n".join(lines)
 
 
 def _overlap(ctx: RequestContext, start: date, end: date, run_id: int | None = None) -> str:
@@ -116,7 +145,7 @@ def handle_post(ctx: RequestContext) -> str | None:
     if len(ctx.segments) == 2 and ctx.segments[1] == "release":
         run_id = int(ctx.segments[0])
         try:
-            release_billing_run(ctx.db_path, run_id, override_reason=ctx.form.get("override_reason", ""),
+            release_billing_run(ctx.db_path, run_id, override_reason=_release_reason(ctx, run_id),
                                 runtime=ctx.runtime)
         except BillingWorkflowError as exc:
             raise FormError(str(exc))
@@ -126,10 +155,19 @@ def handle_post(ctx: RequestContext) -> str | None:
     if len(ctx.segments) == 2 and ctx.segments[1] == "cancel":
         run_id = int(ctx.segments[0])
         try:
-            cancel_billing_run(ctx.db_path, run_id)
+            run = cancel_billing_run(ctx.db_path, run_id)
         except BillingWorkflowError as exc:
             raise FormError(str(exc))
-        get_state().set_flash("Abrechnung storniert.", ok=True)
+        get_state().set_flash("Entwurf verworfen." if run.released_at is None else "Abrechnung storniert.", ok=True)
         raise Redirect(url_for(ctx.ingress_path, "billing", suffix=f"/{run_id}"))
+
+    if len(ctx.segments) == 2 and ctx.segments[1] == "delete":
+        run_id = int(ctx.segments[0])
+        try:
+            delete_discarded_draft(ctx.db_path, run_id)
+        except BillingWorkflowError as exc:
+            raise FormError(str(exc))
+        get_state().set_flash("Verworfener Entwurf gelöscht.", ok=True)
+        raise Redirect(url_for(ctx.ingress_path, "billing"))
 
     raise FormError("Unbekannte Aktion.")
