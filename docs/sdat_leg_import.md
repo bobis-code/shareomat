@@ -1259,6 +1259,12 @@ Die E31-Kontrolle vergleicht pro Tag: Tage mit E31 ohne E66 (mit der LEG-Energie
 wird), Tage mit E66 ohne E31, und Tage mit beiden, deren Summen abweichen. Freigegeben wird Punkt für Punkt, jeder
 Prüfpunkt mit Häkchen und eigener Begründung.
 
+**Ab 0.6.63 (ADR-0036):** Vorschau und Abrechnung zeigen die Prüfpunkte als Tabelle, nach Ursache gruppiert
+(z. B. «Fehlende Messdaten», «Monatslieferung fehlt», «E31-/E66-Abweichungen»), die Originalmeldungen
+aufklappbar. Begründet wird je Zeile mit «Übernehmen»; bis zur Freigabe lässt sich die Begründung ändern.
+Gespeichert wird weiterhin jede Originalmeldung mit ihrer Begründung. Die Prüfungen selbst und die
+Freigaberegeln sind unverändert.
+
 **Toleranz ab 0.6.18** (`shareomat/database/billing.py`, `_SDAT_RESOLUTION_KWH`):
 
 * Total − (LEG + Rest) von höchstens 0.001 kWh je Viertelstunde gilt als Rundung. Sie wird als

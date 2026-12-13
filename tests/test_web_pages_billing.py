@@ -113,7 +113,7 @@ def test_full_workflow_save_release(db_path, runtime):
     run_id = location.rstrip("/").split("/")[-1]
 
     detail_html = billing_page.handle_get(RequestContext(method="GET", ingress_path="", segments=[run_id]))
-    assert "Freigeben" in detail_html
+    assert "Abrechnung freigeben" in detail_html
 
     release_ctx = RequestContext(
         method="POST", ingress_path="", segments=[run_id, "release"], form={"csrf_token": csrf, "override_reason": ""},

@@ -1,0 +1,196 @@
+{# Building blocks of the billing preview and the billing page (ADR-0036). Import "with context". #}
+{% from "components/ov_icons.html" import ov_icon %}
+
+{# Title, status and the four key figures. #}
+{% macro summary(title, dates, status_label, status_class, items) %}
+<div class="card bl-summary">
+  <div class="bl-head">
+    <div>
+      <h2 class="bl-title">Abrechnung {{ title }}</h2>
+      <div class="ts">{{ dates }}</div>
+    </div>
+    <span class="bl-badge {{ status_class }}">{{ status_label }}</span>
+  </div>
+  <div class="bl-kpis">
+    <div class="bl-kpi"><div class="bl-kpi-label">Abgerechneter LEG-Bezug</div>
+      <div class="bl-kpi-value">{{ items|sum(attribute='local_received_kwh') }} <small>kWh</small></div></div>
+    <div class="bl-kpi"><div class="bl-kpi-label">Abgerechnete LEG-Lieferung</div>
+      <div class="bl-kpi-value">{{ items|sum(attribute='local_supplied_kwh') }} <small>kWh</small></div></div>
+    <div class="bl-kpi"><div class="bl-kpi-label">Rechnungen</div>
+      <div class="bl-kpi-value"><small>CHF</small> {{ items|sum(attribute='charge_chf') }}</div></div>
+    <div class="bl-kpi"><div class="bl-kpi-label">Gutschriften</div>
+      <div class="bl-kpi-value"><small>CHF</small> {{ items|sum(attribute='credit_chf') }}</div></div>
+  </div>
+</div>
+{% endmacro %}
+
+{# The check table. editable: a draft (reason fields and «Übernehmen»); with_reasons: show the reason column. #}
+{% macro review_table(review, editable=false, with_reasons=true, run_id=none) %}
+{% if review.rows %}
+<table class="bl-review{{ '' if with_reasons else ' bl-review-short' }}">
+  <thead><tr>
+    <th class="bl-col-status">Status</th><th>Prüfmeldung</th>
+    {% if with_reasons %}<th class="bl-col-reason">Begründung</th>{% if editable %}<th class="bl-col-action">Aktion</th>{% endif %}{% endif %}
+  </tr></thead>
+  <tbody>
+  {% for row in review.rows %}
+  {% set sev = 'hard' if row.severity == 'hard' else ('note' if row.severity == 'note' else ('done' if row.reason else 'open')) %}
+  <tr class="bl-row-{{ sev }}" id="pruefpunkt-{{ row.key|replace(':', '-') }}">
+    <td class="bl-col-status">
+      <span class="bl-sev bl-sev-{{ sev }}">{{ ov_icon({'hard': 'alert', 'note': 'info', 'done': 'checkplain', 'open': 'alert'}[sev]) }}
+        {{ {'hard': 'Sperrt die Freigabe', 'note': 'Hinweis', 'done': 'Begründet', 'open': 'Begründung nötig'}[sev] }}</span>
+    </td>
+    <td>
+      <div class="bl-row-title">{{ row.title }}</div>
+      {% if row.period %}<div class="bl-period">{{ row.period }}</div>{% endif %}
+      {% if row.description %}
+        <div class="bl-desc">{{ row.description }}</div>
+        {% if row.effect %}<div class="bl-effect">{{ row.effect }}</div>{% endif %}
+        {% if row.measure %}<div class="bl-measure">Massnahme: {{ row.measure }}</div>{% endif %}
+        <details class="bl-tech"><summary>Technische Meldungen ({{ row.messages|length }})</summary>
+          <ul>{% for m in row.messages %}<li>{{ m }}</li>{% endfor %}</ul></details>
+      {% else %}
+        <ul class="bl-plain">{% for m in row.messages %}<li>{{ m }}</li>{% endfor %}</ul>
+        {% if row.effect %}<div class="bl-measure">{{ row.effect }}</div>{% endif %}
+      {% endif %}
+    </td>
+    {% if with_reasons %}
+    <td class="bl-col-reason">
+      {% if row.severity == 'soft' %}
+        {% if editable %}
+        <textarea class="bl-reason" name="reason__{{ row.key }}" rows="3" placeholder="Begründung eingeben …"
+                  aria-label="Begründung zu {{ row.title }}">{{ row.reason }}</textarea>
+        {% elif row.reason %}<div class="bl-reason-text">{{ row.reason }}</div>
+        {% else %}<span class="ts">—</span>{% endif %}
+      {% elif row.severity == 'hard' %}<span class="ts">Nicht übersteuerbar. Daten ergänzen und neu berechnen.</span>
+      {% else %}<span class="ts">Keine Begründung nötig.</span>{% endif %}
+    </td>
+    {% if editable %}
+    <td class="bl-col-action">
+      {% if row.severity == 'soft' %}<button type="submit" name="apply" value="{{ row.key }}" class="bl-apply">Übernehmen</button>{% endif %}
+    </td>
+    {% endif %}
+    {% endif %}
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="bl-allgood">{{ ov_icon('check') }} Alle Prüfungen bestanden.</p>
+{% endif %}
+{% endmacro %}
+
+{# How complete the billed days are, the metering points and the source files (closed). #}
+{% macro completeness_card(completeness, sources, meters_with_data=none, meters_missing=none, unknown=none,
+                           reading_count=none, excluded=none) %}
+<div class="card">
+  <h2>Datenvollständigkeit</h2>
+  {% if completeness.days %}
+  <div class="bl-complete-head">
+    <strong>{{ completeness.complete }} von {{ completeness.days }} Tagen vollständig</strong>
+    <span class="{{ 'bl-pct-ok' if completeness.complete == completeness.days else 'bl-pct-warn' }}">{{ completeness.percent }} %</span>
+  </div>
+  <div class="bl-bar" role="img" aria-label="{{ completeness.percent }} Prozent der Tage vollständig">
+    <span style="width:{{ completeness.percent }}%"></span></div>
+  <div class="bl-legend">
+    <span><i class="bl-dot bl-dot-ok"></i>{{ completeness.complete }} Tage vollständig</span>
+    {% if completeness.incomplete %}<span><i class="bl-dot bl-dot-warn"></i>{{ completeness.incomplete|length }} Tage mit fehlenden Werten: {{ completeness.incomplete_text }}</span>{% endif %}
+  </div>
+  {% else %}
+  <p class="ts">Keine abrechenbaren Tage im Zeitraum.</p>
+  {% endif %}
+  {% if meters_with_data is not none %}
+  <div class="bl-facts">
+    <div><span>{{ meters_with_data|length }}</span>Messpunkte mit Daten</div>
+    <div class="{{ 'bl-fact-warn' if meters_missing }}"><span>{{ meters_missing|length }}</span>Messpunkte ganz ohne Daten</div>
+    <div class="{{ 'bl-fact-warn' if unknown }}"><span>{{ unknown|length }}</span>Unbekannte Messpunkte</div>
+    <div><span>{{ reading_count }}</span>Messwerte</div>
+  </div>
+  {% if meters_missing %}<div class="bl-list-warn">Ohne Daten: {{ meters_missing|join(', ') }}</div>{% endif %}
+  {% if unknown %}<div class="bl-list-warn">Unbekannt (nicht berücksichtigt): {{ unknown|join(', ') }}</div>{% endif %}
+  {% if excluded %}<details class="bl-tech"><summary>Nicht abgerechnet, da nicht wirksam Mitglied ({{ excluded|length }})</summary>
+    <ul>{% for m, reason in excluded.items() %}<li>{{ m }}: {{ reason }}</li>{% endfor %}</ul></details>{% endif %}
+  {% endif %}
+  {% if sources %}
+  <details class="bl-tech"><summary>Quelldateien ({{ sources|length }})</summary>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Datei</th><th>Herkunft</th><th>SHA-256</th></tr></thead>
+      <tbody>{% for s in sources %}<tr><td>{{ s.filename }}</td><td>{{ s.origin }}</td>
+        <td class="bl-mono">{{ s.sha256 }}</td></tr>{% endfor %}</tbody>
+    </table></div></details>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{# Contract prices in Rp./kWh, one block per part of the period. #}
+{% macro prices_card(prices) %}
+<div class="card">
+  <h2>Angewendete LEG-Preise</h2>
+  {% for p in prices %}
+  <div class="bl-price-block">
+    <div class="bl-price-head"><strong>{{ p.label or 'Vertrag' }}</strong>
+      <span class="ts">gültig {{ p.valid_from.strftime("%d.%m.%Y") }} – {{ p.valid_until.strftime("%d.%m.%Y") }}</span></div>
+    <div class="bl-prices">
+      <div class="bl-price"><div class="bl-kpi-label">LEG-Bezugspreis</div>
+        <div class="bl-price-value">{{ '%.2f'|format(p.local_rate_chf_kwh * 100) }}<small> Rp./kWh</small></div>
+        {% if p.local_rate_nt_chf_kwh is not none %}<div class="ts">NT {{ '%.2f'|format(p.local_rate_nt_chf_kwh * 100) }} Rp./kWh</div>{% endif %}</div>
+      <div class="bl-price"><div class="bl-kpi-label">Produzentenvergütung</div>
+        <div class="bl-price-value">{{ '%.2f'|format(p.feed_in_rate_chf_kwh * 100) }}<small> Rp./kWh</small></div>
+        {% if p.feed_in_rate_nt_chf_kwh is not none %}<div class="ts">NT {{ '%.2f'|format(p.feed_in_rate_nt_chf_kwh * 100) }} Rp./kWh</div>{% endif %}</div>
+      <div class="bl-price"><div class="bl-kpi-label">Verwaltungsgebühr</div>
+        <div class="bl-price-value">{{ '%.2f'|format(p.admin_fee_chf_kwh * 100) }}<small> Rp./kWh</small></div></div>
+    </div>
+  </div>
+  {% else %}
+  <p class="ts">Kein Vertrag mit LEG-Preis in diesem Zeitraum in Kraft.</p>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{# The participants: name, LEG energy and what is to pay / paid out first; metering points on demand. #}
+{% macro participants_card(items) %}
+<div class="card">
+  <h2>Abrechnung pro Teilnehmer</h2>
+  {% if items %}
+  <div class="table-wrap">
+    <table class="bl-people">
+      <thead><tr><th>Teilnehmer</th><th class="num">LEG-Bezug</th><th class="num">Rechnung</th>
+        <th class="num">LEG-Lieferung</th><th class="num">Gutschrift</th><th class="num">Saldo</th>
+        <th class="num bl-info">Netzbezug (Info)</th></tr></thead>
+      <tbody>
+      {% for item in items %}
+      <tr>
+        <td><strong>{{ item.participant_label }}</strong>
+          <details class="bl-tech bl-meters"><summary>Messpunkte ({{ item.meter_ids|length }})</summary>
+            <div class="bl-mono">{{ item.meter_ids|join(', ') }}</div></details></td>
+        <td class="num">{{ item.local_received_kwh }} kWh</td>
+        <td class="num">CHF {{ item.charge_chf }}</td>
+        <td class="num">{{ item.local_supplied_kwh }} kWh</td>
+        <td class="num">CHF {{ item.credit_chf }}</td>
+        <td class="num"><strong class="{{ 'bl-pay' if item.net_amount_chf > 0 else ('bl-payout' if item.net_amount_chf < 0 else '') }}">CHF {{ item.net_amount_chf|abs }}</strong>
+          <div class="ts">{{ 'zu bezahlen' if item.net_amount_chf > 0 else ('Auszahlung' if item.net_amount_chf < 0 else '—') }}</div></td>
+        <td class="num bl-info">{{ item.grid_import_kwh }} kWh</td>
+      </tr>
+      {% endfor %}
+      <tr class="bl-total">
+        <td>Summe</td>
+        <td class="num">{{ items|sum(attribute='local_received_kwh') }} kWh</td>
+        <td class="num">CHF {{ items|sum(attribute='charge_chf') }}</td>
+        <td class="num">{{ items|sum(attribute='local_supplied_kwh') }} kWh</td>
+        <td class="num">CHF {{ items|sum(attribute='credit_chf') }}</td>
+        <td></td>
+        <td class="num bl-info">{{ items|sum(attribute='grid_import_kwh') }} kWh</td>
+      </tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="field-hint" style="margin-top:8px">
+    Rechnung = LEG-Bezug × Bezugspreis, Gutschrift = LEG-Lieferung × Produzentenvergütung, je auf 0.01 CHF
+    gerundet; bei Teilnehmern in beiden Rollen wird verrechnet (Saldo). Netzbezug ist ein Kontrollwert — Reststrom,
+    Netz und Abgaben verrechnet der Netzbetreiber direkt.
+  </div>
+  {% else %}
+  <p class="ts">Für diesen Zeitraum liegen keine abrechenbaren Messdaten vor.</p>
+  {% endif %}
+</div>
+{% endmacro %}

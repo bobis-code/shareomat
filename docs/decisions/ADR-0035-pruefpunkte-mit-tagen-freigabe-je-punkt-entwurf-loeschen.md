@@ -4,6 +4,9 @@
 
 Angenommen (13.12.2026, Entscheid des Betreibers). Gebaut in 0.6.62.
 
+Punkt 4 (Häkchen und Begründung je Prüfpunkt) ist ersetzt durch ADR-0036 (Prüfung und Freigabe als Tabelle,
+0.6.63). Die übrigen Punkte gelten.
+
 Verhältnis zu anderen ADRs:
 
 * **ADR-0001:** gilt. Eine Abrechnung, die je freigegeben war, wird nie geändert und nie gelöscht.

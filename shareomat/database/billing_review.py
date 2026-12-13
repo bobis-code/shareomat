@@ -1,0 +1,354 @@
+# -*- coding: utf-8 -*-
+"""
+File: shareomat/database/billing_review.py
+
+Purpose:
+    The check table of a billing (ADR-0036): the check points of shareomat.database.billing grouped by
+    cause into rows with a title, period, description, effect and measure; the reason of each row given
+    before the release; the release reason built from them, one line per original check point; and the
+    data completeness per day for the page.
+
+Part of:
+    Shareomat — Swiss LEG/ZEV Settlement Engine
+
+Notes:
+    Display and workflow only. Which point is hard, soft or a note, and every release rule, stay in
+    billing.py (release_billing_run checks them again). A check point this module does not know gets a
+    row of its own with its original text: nothing is dropped or weakened.
+
+    The reasons before the release are audit events of the draft (entity billing_run, action
+    review_reason), each bound to the draft's computed_at: a later draft that SQLite gives the same id
+    never inherits them, and every change stays in the log. At the release they become the stored
+    release reason (release_override_reason), point by point.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from pathlib import Path
+
+from shareomat.database.audit import list_events, record_event
+from shareomat.database.sqlite import connect
+
+HARD, SOFT, NOTE = "hard", "soft", "note"
+_ACTION = "review_reason"
+_MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
+           "November", "Dezember")
+
+# Soft check points by cause: (key, title, patterns of billing.py's texts). Order = order of the rows.
+_SOFT_KINDS = (
+    ("missing", "Fehlende Messdaten", (
+        r"^Messpunkt \S+ \((?:Bezug|Einspeisung)\): \d+ von \d+ Viertelstunden ohne Messwert",
+        r"^Nicht abgerechnet: \d+ Viertelstunde",
+        r"^E31-Kontrolle: Für .+ fehlen die E66-Werte",
+    )),
+    ("monthly", "Monatslieferung fehlt", (r"^Datenquelle SDAT: Für \S+ liegt keine Monatslieferung",)),
+    ("e31_diff", "E31-/E66-Abweichungen", (r"^E31-Kontrolle: An \d+ Tag",)),
+    ("e31_missing", "E31-Kontrolle nicht möglich", (
+        r"^E31-Kontrolle: Für .+ fehlen die E31-Summen", r"^Keine E31-Summen")),
+    ("later_daily", "Spätere Tageslieferung weicht ab", (r"aus einer Tageslieferung, die nach der Monatslieferung",)),
+    ("split", "Aufteilung LEG / Rest fehlt", (r"fehlt LEG- oder Restenergie",)),
+    ("substitute", "Ersatzwerte des Netzbetreibers", (r"enthalten Ersatzwerte",)),
+    ("downgrade", "Vorläufige Werte nicht übernommen", (r"vorläufige Werte kamen nach",)),
+    ("unconfirmed", "Beitritt nicht bestätigt", (r"^Beitritt vom Netzbetreiber noch nicht bestätigt",)),
+    ("leg_start", "LEG-Start nicht erfasst", (r"LEG-Start ist unter",)),
+)
+_HARD_TITLES = (
+    (r"keine Messwerte für .+ im ganzen Zeitraum", "Keine Messdaten"),
+    (r"keine offiziellen E66-Daten", "Keine Messdaten des Netzbetreibers"),
+    (r"^Unbekannte Messpunkte", "Unbekannte Messpunkte"),
+    (r"^Mitgliedschaft von", "Mitgliedschaft prüfen"),
+    (r"^Keine abrechenbaren LEG-Mengen", "Nichts abzurechnen"),
+    (r"nur aus Tageslieferungen", "Werte nur aus Tageslieferungen"),
+    (r"ist Total ≠ LEG-Energie \+ Restenergie", "Widersprüchliche Werte des Netzbetreibers"),
+    (r"nur vorläufige, nicht plausibilisierte Werte", "Nur vorläufige Werte"),
+    (r"^Kein gültiger LEG-Preis", "Kein LEG-Preis"),
+    (r"^Speicher-Messpunkte", "Speicher nicht geprüft"),
+    (r"^Tarif „.*“: Bezugspreis ≠", "LEG-Preis widersprüchlich"),
+    (r"^Energie-Clearing stimmt nicht", "Energie-Clearing stimmt nicht"),
+)
+
+
+@dataclass
+class ReviewRow:
+    """One row of the check table: one cause with its original check points."""
+
+    key: str
+    severity: str                      # HARD | SOFT | NOTE
+    title: str
+    messages: list[str] = field(default_factory=list)
+    period: str = ""
+    description: str = ""
+    effect: str = ""
+    measure: str = ""
+    reason: str = ""
+
+    @property
+    def done(self) -> bool:
+        """A soft row is done with a reason; hard rows never are, notes need nothing."""
+        return self.severity == NOTE or (self.severity == SOFT and bool(self.reason))
+
+
+@dataclass
+class Review:
+    rows: list[ReviewRow]
+
+    @property
+    def soft_rows(self) -> list[ReviewRow]:
+        return [r for r in self.rows if r.severity == SOFT]
+
+    @property
+    def hard_rows(self) -> list[ReviewRow]:
+        return [r for r in self.rows if r.severity == HARD]
+
+    @property
+    def open_rows(self) -> list[ReviewRow]:
+        return [r for r in self.soft_rows if not r.reason]
+
+    @property
+    def releasable(self) -> bool:
+        """What the page shows; release_billing_run decides again on its own."""
+        return not self.hard_rows and not self.open_rows
+
+
+@dataclass
+class Completeness:
+    """Days of the period on which every eligible metering point was billed in every quarter hour."""
+
+    days: int
+    complete: int
+    incomplete: list[date]
+
+    @property
+    def percent(self) -> int:
+        return int(self.complete * 100 / self.days) if self.days else 0
+
+    @property
+    def incomplete_text(self) -> str:
+        from shareomat.database.billing import _day_ranges   # the same day ranges as the check points
+
+        return _day_ranges(self.incomplete)
+
+
+# ── Private helpers ──────────────────────────────────────────────────────────
+
+
+def _search(pattern: str, text: str, group: int = 1) -> str:
+    match = re.search(pattern, text)
+    return match.group(group) if match else ""
+
+
+def _kind_of(message: str) -> tuple[str, str] | None:
+    for key, title, patterns in _SOFT_KINDS:
+        if any(re.search(p, message) for p in patterns):
+            return key, title
+    return None
+
+
+def _describe_missing(row: ReviewRow) -> None:
+    left = next((m for m in row.messages if m.startswith("Nicht abgerechnet")), "")
+    e31 = next((m for m in row.messages if m.startswith("E31-Kontrolle")), "")
+    meters = {_search(r"^Messpunkt (\S+) ", m) for m in row.messages if m.startswith("Messpunkt")}
+    e31_days = _search(r"^E31-Kontrolle: Für (.+?) fehlen die E66-Werte", e31)
+    row.period = _search(r"Netzbetreibers \((.*?)\), für alle Teilnehmer", left) or e31_days
+    row.period = re.sub(r"\((\d+)\)", r"(\1 Viertelstunden)", row.period)
+    if meters:
+        row.description = (f"Für diese Zeit fehlen Werte des Netzbetreibers bei {len(meters)} Messpunkt(en). Diese "
+                           "Viertelstunden werden für alle Teilnehmer nicht abgerechnet.")
+    else:
+        row.description = "Für diese Tage hat der Netzbetreiber keine Einzelwerte (E66) geliefert."
+    # What is left out, from each source for its own days: E31 only covers the days without any E66 value.
+    amounts = []
+    by_e31 = _search(r"LEG-Energie \(Verbrauch ([\d.]+) kWh", e31)
+    if by_e31:
+        amounts.append(f"laut E31 {by_e31} kWh für {e31_days}")
+    elif "keine LEG-Energie" in e31:
+        amounts.append(f"laut E31 keine für {e31_days}")
+    from_e66 = _search(r"für alle Teilnehmer \((.*)\)\. Freigabe", left)
+    if from_e66:
+        amounts.append(f"laut Einzelwerten (E66) {from_e66}")
+    if amounts:
+        row.effect = "Nicht abgerechnete LEG-Energie: " + "; ".join(amounts) + "."
+    row.measure = "Beim Netzbetreiber nachfordern oder Beitritt / bestätigten LEG-Start prüfen."
+
+
+def _describe(row: ReviewRow) -> None:
+    """Title, period, description, effect and measure of the main causes; other rows show their texts."""
+    first = row.messages[0]
+    if row.key == "missing":
+        _describe_missing(row)
+    elif row.key == "monthly":
+        month = _search(r"Für (\d{2}\.\d{4}) liegt", first)
+        if month:
+            row.period = f"{_MONTHS[int(month[:2]) - 1]} {month[3:]}"
+        row.description = "Die offizielle Monatslieferung des Netzbetreibers liegt nicht vor."
+        row.effect = ("Abgerechnet wird mit den Tageslieferungen; diese sind nach VSE nicht plausibilisiert. Kommen "
+                      "später andere Werte, meldet Shareomat das.")
+    elif row.key == "e31_diff":
+        days = _search(r"An (\d+) Tag", first)
+        largest = _search(r"grösste Abweichung ([\d.]+) kWh", first)
+        row.period = f"{days} betroffene Tage" if days != "1" else "1 betroffener Tag"
+        row.description = ("Die Summe der Einzelwerte (E66) weicht an einzelnen Tagen von den LEG-Summen des "
+                           "Netzbetreibers (E31) ab.")
+        row.effect = f"Grösste Abweichung {largest} kWh. Abgerechnet werden die Einzelwerte (E66)."
+        row.measure = "Bei mehr als Rundung beim Netzbetreiber nachfragen."
+    elif row.key == "e31_missing":
+        row.period = ", ".join(p for p in (_search(r"^E31-Kontrolle: Für (.+?) fehlen", m) for m in row.messages) if p)
+        row.description = ("Für diese Zeit liegen keine LEG-Summen (E31) des Netzbetreibers vor; die Einzelwerte "
+                           "lassen sich nicht gegenprüfen.")
+        row.effect = "Kein Einfluss auf die Beträge."
+
+
+def _stamp(run) -> str:
+    return str(run.computed_at)
+
+
+def _released_reasons(text: str) -> dict[str, str]:
+    """Original check point -> its reason, from a reason stored since 0.6.62 ("N. point / Begründung: …").
+
+    Further lines of a reason are indented like the «Begründung:» line (see release_reason).
+    """
+    pattern = r"^\d+\. (.*)\n   Begründung: (.*(?:\n   .*)*)$"
+    return {m.group(1): m.group(2).replace("\n   ", "\n") for m in re.finditer(pattern, text, re.MULTILINE)}
+
+
+# ── Public functions ─────────────────────────────────────────────────────────
+
+
+def build_review(hard: list[str], soft: list[str], notes: list[str], reasons: dict[str, str] | None = None) -> Review:
+    """The check table from the check points of a computation or a stored run."""
+    reasons = reasons or {}
+    rows: list[ReviewRow] = []
+    for number, message in enumerate(hard, start=1):
+        title = next((t for p, t in _HARD_TITLES if re.search(p, message)), "Sperrender Fehler")
+        rows.append(ReviewRow(key=f"hard:{number}", severity=HARD, title=title, messages=[message]))
+
+    grouped: dict[str, ReviewRow] = {}
+    unknown: list[ReviewRow] = []
+    for message in soft:
+        kind = _kind_of(message)
+        if kind is None:
+            unknown.append(ReviewRow(key=f"other:{len(unknown) + 1}", severity=SOFT, title="Prüfpunkt",
+                                     messages=[message]))
+            continue
+        key, title = kind
+        grouped.setdefault(key, ReviewRow(key=key, severity=SOFT, title=title)).messages.append(message)
+    for key, _, _ in _SOFT_KINDS:
+        if key in grouped:
+            _describe(grouped[key])
+            rows.append(grouped[key])
+    rows.extend(unknown)
+    for row in rows:
+        if row.severity == SOFT:
+            row.reason = reasons.get(row.key, "")
+
+    rounding = [n for n in notes if "Rundung" in n]
+    if rounding:
+        rows.append(ReviewRow(key="note:rounding", severity=NOTE, title="Rundung des Netzbetreibers",
+                              messages=rounding, description="Kleine Rundungsdifferenzen in den Werten des "
+                              "Netzbetreibers. Abgerechnet werden seine Werte.", effect="Kein Einfluss auf die "
+                              "Freigabe."))
+    for number, note in enumerate((n for n in notes if "Rundung" not in n), start=1):
+        rows.append(ReviewRow(key=f"note:{number}", severity=NOTE, title="Hinweis", messages=[note]))
+    return Review(rows)
+
+
+def saved_reasons(db_path: Path, run) -> dict[str, str]:
+    """The reasons given so far for a draft, the newest per row (only those of this very computation)."""
+    reasons: dict[str, str] = {}
+    events = list_events(db_path, entity="billing_run", entity_id=run.id, limit=5000)
+    for event in reversed(events):                       # oldest first, the newest wins
+        if event.action != _ACTION:
+            continue
+        try:
+            data = json.loads(event.detail)
+        except ValueError:
+            continue
+        if data.get("run") == _stamp(run) and data.get("key"):
+            reasons[data["key"]] = data.get("reason", "")
+    return {key: text for key, text in reasons.items() if text}
+
+
+def review_for_run(db_path: Path, run) -> Review:
+    """The check table of a stored run: reasons given so far (draft) or the stored ones (released)."""
+    hard = list(run.hard_issues)
+    soft = [i for i in run.quality_issues if i not in hard]
+    if run.status == "draft":
+        return build_review(hard, soft, run.notes, saved_reasons(db_path, run))
+    review = build_review(hard, soft, run.notes)
+    stored = _released_reasons(run.release_override_reason or "")
+    for row in review.soft_rows:
+        row.reason = next((stored[m] for m in row.messages if m in stored), "")
+    return review
+
+
+def save_reasons(db_path: Path, run, reasons: dict[str, str]) -> list[str]:
+    """Store changed reasons of a draft's rows in the audit log; returns the titles of the changed rows.
+
+    An empty reason takes a given one back. Only rows that need a reason can get one.
+    """
+    from shareomat.database.billing import BillingWorkflowError
+
+    if run.status != "draft":
+        raise BillingWorkflowError("Begründungen lassen sich nur bei einem Entwurf erfassen oder ändern.")
+    review = review_for_run(db_path, run)
+    rows = {row.key: row for row in review.soft_rows}
+    unknown = [key for key in reasons if key not in rows]
+    if unknown:
+        raise BillingWorkflowError("Dieser Prüfpunkt braucht keine Begründung oder gehört nicht zu diesem Entwurf.")
+    changed = []
+    with connect(db_path) as conn:
+        with conn:
+            for key, text in reasons.items():
+                text = text.replace("\r\n", "\n").strip()     # a browser sends the lines of a textarea with CRLF
+                if text == rows[key].reason:
+                    continue
+                detail = json.dumps({"run": _stamp(run), "key": key, "title": rows[key].title, "reason": text},
+                                    ensure_ascii=False)
+                record_event(conn, "billing_run", run.id, _ACTION, detail)
+                changed.append(rows[key].title)
+    return changed
+
+
+def release_reason(run, review: Review) -> str:
+    """The stored release reason: every original soft check point with the reason of its row, numbered.
+
+    Raises BillingWorkflowError while a row has no reason (release_billing_run refuses hard issues itself).
+    """
+    from shareomat.database.billing import BillingWorkflowError
+
+    if review.hard_rows:
+        return ""
+    if review.open_rows:
+        titles = ", ".join(row.title for row in review.open_rows)
+        raise BillingWorkflowError(f"Freigabe nicht möglich — {len(review.open_rows)} Prüfpunkt(e) ohne "
+                                   f"Begründung: {titles}.")
+    reason_of = {message: row.reason.replace("\n", "\n   ") for row in review.soft_rows for message in row.messages}
+    soft = [i for i in run.quality_issues if i not in run.hard_issues]
+    return "\n".join(f"{number}. {message}\n   Begründung: {reason_of[message]}"
+                     for number, message in enumerate(soft, start=1))
+
+
+def completeness(meter_days, period_start: date, period_end: date) -> Completeness:
+    """Days on which every eligible metering point was billed in every quarter hour (from the day values)."""
+    rows_by_day: dict[date, list] = {}
+    for meter_day in meter_days:
+        rows_by_day.setdefault(meter_day.day, []).append(meter_day)
+    days = [period_start + timedelta(days=i) for i in range((period_end - period_start).days + 1)]
+    counted = [day for day in days if day in rows_by_day]
+    incomplete = [day for day in counted
+                  if any(m.billed_slot_count < m.slot_count for m in rows_by_day[day])]
+    return Completeness(days=len(counted), complete=len(counted) - len(incomplete), incomplete=incomplete)
+
+
+def period_label(period_start: date, period_end: date) -> str:
+    """«November 2026» for a whole month, else the dates."""
+    whole_month = (period_start.day == 1 and period_start.year == period_end.year
+                   and period_start.month == period_end.month
+                   and (period_end + timedelta(days=1)).day == 1)
+    if whole_month:
+        return f"{_MONTHS[period_start.month - 1]} {period_start.year}"
+    return f"{period_start.strftime('%d.%m.%Y')} – {period_end.strftime('%d.%m.%Y')}"

@@ -19,6 +19,7 @@ Notes:
         GET  /<id>                   saved, immutable run detail (link to the data export)
         POST /<id>/release           draft -> released
         POST /<id>/cancel            draft|released -> cancelled
+        POST /<id>/review            take over the reasons of the check table (ADR-0036)
         POST /<id>/delete            delete a discarded draft (never released, ADR-0035)
 """
 
@@ -33,11 +34,13 @@ from shareomat.database.billing import (
     delete_discarded_draft,
     get_billing_run,
     list_billing_runs,
+    list_meter_days,
     overlap_text,
     overlapping_released_runs,
     release_billing_run,
     save_draft,
 )
+from shareomat.database import billing_review
 from shareomat.database.config_builder import IncompleteConfigError
 from shareomat.web.navigation import url_for
 from shareomat.web.rendering import FormError, Redirect, RequestContext, render_page
@@ -54,30 +57,23 @@ def _parse_period(ctx: RequestContext, source: dict[str, str]) -> tuple[date, da
 
 
 def _release_reason(ctx: RequestContext, run_id: int) -> str:
-    """The written reason of a release: each open check point ticked and given its own reason.
+    """The written reason of a release: the reason taken over for each row of the check table (ADR-0036).
 
-    Operator, 13.12.2026: one reason for all points was not enough ("gezielt freigeben"). Stored as one
-    text, point by point, in the existing field (release_override_reason). With hard issues there is
-    nothing to give a reason for: release_billing_run refuses them itself.
+    Stored as one text, every original check point with the reason of its row, in the existing field
+    (release_override_reason). With hard issues there is nothing to give a reason for:
+    release_billing_run refuses them itself.
     """
     try:
         run = get_billing_run(ctx.db_path, run_id).run
     except BillingWorkflowError:
         return ""
-    if run.hard_issues:
-        return ""
-    soft = [issue for issue in run.quality_issues if issue not in run.hard_issues]
-    lines, open_points = [], []
-    for number, issue in enumerate(soft, start=1):
-        reason = ctx.form.get(f"reason_{number}", "").strip()
-        if ctx.form.get(f"checked_{number}") != "1" or not reason:
-            open_points.append(str(number))
-            continue
-        lines.append(f"{number}. {issue}\n   Begründung: {reason}")
-    if open_points:
-        raise FormError("Freigabe nicht möglich — Prüfpunkt " + ", ".join(open_points)
-                        + " ist nicht abgehakt und begründet.")
-    return "\n".join(lines)
+    return billing_review.release_reason(run, billing_review.review_for_run(ctx.db_path, run))
+
+
+def _review_page_data(ctx: RequestContext, review, meter_days, start: date, end: date) -> dict:
+    """What the preview and the run page show around the numbers: check table, completeness, title."""
+    return {"review": review, "completeness": billing_review.completeness(meter_days, start, end),
+            "period_title": billing_review.period_label(start, end)}
 
 
 def _overlap(ctx: RequestContext, start: date, end: date, run_id: int | None = None) -> str:
@@ -109,8 +105,13 @@ def handle_get(ctx: RequestContext) -> str:
                 "placeholders/coming_soon.html", ctx, "billing",
                 title="Ungültiger Zeitraum", description=str(exc),
             )
+        availability = preview.availability
+        soft = [i for i in availability.blocking_issues if i not in availability.hard_issues]
+        review = billing_review.build_review(availability.hard_issues, soft, availability.notes)
         return render_page("billing/preview.html", ctx, "billing", preview=preview,
-                           overlap=_overlap(ctx, preview.period_start, preview.period_end))
+                           overlap=_overlap(ctx, preview.period_start, preview.period_end),
+                           **_review_page_data(ctx, review, preview.meter_days, preview.period_start,
+                                               preview.period_end))
 
     # /billing/<id>
     try:
@@ -126,8 +127,11 @@ def handle_get(ctx: RequestContext) -> str:
     from shareomat.database.invoicing import recipient_changes
     run = detail.run
     overlap = _overlap(ctx, run.period_start, run.period_end, run_id) if run.status != "cancelled" else ""
+    review = billing_review.review_for_run(ctx.db_path, run)
     return render_page("billing/detail.html", ctx, "billing", detail=detail, overlap=overlap,
-                       recipient_changes=recipient_changes(ctx.db_path, run_id) if detail.run.status == "draft" else [])
+                       recipient_changes=recipient_changes(ctx.db_path, run_id) if detail.run.status == "draft" else [],
+                       **_review_page_data(ctx, review, list_meter_days(ctx.db_path, run_id), run.period_start,
+                                           run.period_end))
 
 
 def handle_post(ctx: RequestContext) -> str | None:
@@ -151,6 +155,21 @@ def handle_post(ctx: RequestContext) -> str | None:
             raise FormError(str(exc))
         get_state().set_flash("Abrechnung freigegeben.", ok=True)
         raise Redirect(url_for(ctx.ingress_path, "billing", suffix=f"/{run_id}"))
+
+    if len(ctx.segments) == 2 and ctx.segments[1] == "review":
+        # «Übernehmen» of one row; the other rows' typed reasons are kept as well, so nothing typed is lost.
+        run_id = int(ctx.segments[0])
+        applied = ctx.form.get("apply", "")
+        reasons = {key[len("reason__"):]: value for key, value in ctx.form.items() if key.startswith("reason__")}
+        reasons = {key: value for key, value in reasons.items() if key == applied or value.strip()}
+        try:
+            run = get_billing_run(ctx.db_path, run_id).run
+            changed = billing_review.save_reasons(ctx.db_path, run, reasons)
+        except BillingWorkflowError as exc:
+            raise FormError(str(exc))
+        get_state().set_flash("Begründung übernommen: " + ", ".join(changed) if changed
+                              else "Keine Änderung.", ok=True)
+        raise Redirect(url_for(ctx.ingress_path, "billing", suffix=f"/{run_id}") + "#pruefung")
 
     if len(ctx.segments) == 2 and ctx.segments[1] == "cancel":
         run_id = int(ctx.segments[0])

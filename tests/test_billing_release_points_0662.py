@@ -120,43 +120,21 @@ def _get(*segments) -> str:
     return billing_page.handle_get(RequestContext(method="GET", ingress_path="", segments=[str(s) for s in segments]))
 
 
-def test_release_needs_every_point_ticked_and_reasoned(leg):
+# test_release_needs_every_point_ticked_and_reasoned: replaced by the check table of 0.6.63 (ADR-0036),
+# see tests/test_billing_review_table_0663.py.
+
+
+def test_an_old_single_reason_still_lists_its_points(leg):
+    """Released before 0.6.62: one sentence for all points; the page shows it above the check table, which
+    lists every point (since 0.6.63, ADR-0036)."""
     db, runtime, tmp = leg
     _gappy_month(db, tmp)
     run_id = _draft(db, runtime)
     points = billing.get_billing_run(db, run_id).run.quality_issues
-    assert len(points) >= 4
-    page = _get(run_id)
-    assert "Freigabe Punkt für Punkt" in page and 'name="checked_1"' in page and f'name="reason_{len(points)}"' in page
-
-    form = {f"checked_{n}": "1" for n in range(1, len(points) + 1)}
-    form |= {f"reason_{n}": f"Grund {n}" for n in range(1, len(points) + 1)}
-    for missing in ({"checked_2": ""}, {"reason_3": "  "}):
-        with pytest.raises(FormError) as refused:
-            _post(run_id, "release", **(form | missing))
-        assert "Prüfpunkt" in str(refused.value) and billing.get_billing_run(db, run_id).run.status == "draft"
-    with pytest.raises(FormError) as refused:
-        _post(run_id, "release")
-    assert ", ".join(str(n) for n in range(1, len(points) + 1)) in str(refused.value)
-
-    with pytest.raises(Redirect):
-        _post(run_id, "release", **form)
-    run = billing.get_billing_run(db, run_id).run
-    assert run.status == "released"
-    for number, point in enumerate(points, start=1):
-        assert f"{number}. {point}\n   Begründung: Grund {number}" in run.release_override_reason
-    page = _get(run_id)
-    assert "Grund 1" in page and "Freigabe Punkt für Punkt" not in page and "<ul><li>" not in page
-
-
-def test_an_old_single_reason_still_lists_its_points(leg):
-    """Released before 0.6.62: one sentence for all points; the page lists the points below it."""
-    db, runtime, tmp = leg
-    _gappy_month(db, tmp)
-    run_id = _draft(db, runtime)
     billing.release_billing_run(db, run_id, override_reason="Ein Grund für alles")
     page = _get(run_id)
-    assert "Ein Grund für alles" in page and "<ul><li>" in page
+    assert "Ein Grund für alles" in page and "ein Text für alle Prüfpunkte" in page
+    assert all(f"<li>{point}</li>" in page for point in points)
 
 
 # ── delete a discarded draft (ADR-0035) ──

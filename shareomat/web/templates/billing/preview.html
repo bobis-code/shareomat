@@ -1,145 +1,51 @@
 {% extends "base.html" %}
+{% from "billing/_parts.html" import summary, review_table, completeness_card, prices_card, participants_card with context %}
 {% block title %}Abrechnung – Vorschau{% endblock %}
 {% block heading %}Vorschau: {{ preview.period_start|local_date }} – {{ preview.period_end|local_date }}{% endblock %}
 {% block content %}
-{% set issues = preview.availability.blocking_issues %}{% set hard_issues = preview.availability.hard_issues %}
-<div class="card">
-  <p class="ts" style="margin:0">Datenquelle:
-    <strong>SDAT (EBL/Swisseldex) — offizielle Zuteilung des Netzbetreibers</strong></p>
-</div>
+<div class="bl">
+{{ summary(period_title, (preview.period_start|local_date) ~ ' – ' ~ (preview.period_end|local_date)
+           ~ ' · Datenquelle: SDAT (EBL/Swisseldex), offizielle Zuteilung des Netzbetreibers',
+           'Vorschau, nicht gespeichert', 'bl-badge-idle', preview.line_items) }}
+
 {% if overlap %}
-<div class="card">
-  <div class="error-box" style="margin-top:0"><strong>Freigabe wird nicht möglich sein:</strong> {{ overlap }}</div>
-</div>
-{% endif %}
-{% if issues %}
-<div class="card">
-  <div class="error-box" style="margin-top:0"><strong>Freigabe gesperrt — offene Prüfpunkte:</strong>
-    <ul style="margin:.3rem 0 0 1rem;padding:0">{% for i in issues %}<li>{{ '⛔ ' if i in hard_issues }}{{ i }}</li>{% endfor %}</ul>
-    <div class="ts" style="margin-top:6px">Daten ergänzen und neu berechnen. Mit ⛔ markierte Punkte verhindern
-      die Freigabe immer; bei den übrigen ist eine Freigabe nur mit schriftlicher Begründung möglich (protokolliert).</div>
-  </div>
-</div>
-{% endif %}
-{% if preview.availability.notes %}
-<div class="card">
-  <strong>Hinweise (sperren die Freigabe nicht):</strong>
-  <ul style="margin:.3rem 0 0 1rem;padding:0">{% for n in preview.availability.notes %}<li>ℹ️ {{ n }}</li>{% endfor %}</ul>
-</div>
+<div class="card"><div class="error-box" style="margin-top:0"><strong>Freigabe wird nicht möglich sein:</strong> {{ overlap }}</div></div>
 {% endif %}
 
-<div class="card">
-  <h2>2. Verfügbare Messdaten</h2>
-  <div class="grid">
-    <div class="tile tile-ok"><div class="tile-value">{{ preview.availability.meters_with_data | length }}</div><div class="tile-label">Messpunkte mit Daten</div></div>
-    <div class="tile {{ 'tile-warn' if preview.availability.meters_missing_data else '' }}"><div class="tile-value">{{ preview.availability.meters_missing_data | length }}</div><div class="tile-label">Ohne Daten</div></div>
-    <div class="tile {{ 'tile-warn' if preview.availability.unknown_meter_ids else '' }}"><div class="tile-value">{{ preview.availability.unknown_meter_ids | length }}</div><div class="tile-label">Unbekannte Messpunkte</div></div>
-    <div class="tile"><div class="tile-value">{{ preview.availability.reading_count }}</div><div class="tile-label">Messwerte gesamt</div></div>
-  </div>
-
-  {% if preview.availability.meters_missing_data %}
-  <div class="error-box" style="margin-top:16px">
-    <strong>Messpunkte ohne Daten in diesem Zeitraum:</strong>
-    <ul>{% for m in preview.availability.meters_missing_data %}<li>{{ m }}</li>{% endfor %}</ul>
-  </div>
-  {% endif %}
-  {% if preview.availability.unknown_meter_ids %}
-  <div class="error-box">
-    <strong>Unbekannte Messpunkte in den Dateien (nicht in der Abrechnung berücksichtigt):</strong>
-    <ul>{% for m in preview.availability.unknown_meter_ids %}<li>{{ m }}</li>{% endfor %}</ul>
-  </div>
-  {% endif %}
-
-  {% if preview.availability.excluded %}
-  <div class="field-hint" style="margin-top:12px"><strong>Nicht abgerechnet (zu diesem Zeitpunkt nicht wirksam Mitglied):</strong>
-    <ul>{% for m, reason in preview.availability.excluded.items() %}<li>{{ m }}: {{ reason }}</li>{% endfor %}</ul>
-  </div>
-  {% endif %}
-
-  {% if preview.availability.sources %}
-  <div class="ts" style="margin-top:12px">Quelldateien:
-    {% for s in preview.availability.sources %}{{ s.filename }} ({{ s.origin }}){{ ", " if not loop.last }}{% endfor %}
+<div class="card" id="pruefung">
+  <h2>1. Prüfung der Abrechnung</h2>
+  {{ review_table(review, editable=false, with_reasons=false) }}
+  {% if review.rows %}
+  <div class="bl-review-foot">
+    <span class="ts">
+      {% if review.hard_rows %}<strong class="bl-t-hard">{{ review.hard_rows|length }} sperrende(r) Fehler</strong> — so nicht freigebbar. Daten ergänzen und neu berechnen.
+      {% elif review.soft_rows %}<strong class="bl-t-open">{{ review.soft_rows|length }} Prüfpunkt(e) brauchen eine Begründung.</strong> Begründungen erfasst du nach «Als Entwurf speichern».
+      {% else %}Nur Hinweise, sie beeinflussen die Freigabe nicht.{% endif %}
+    </span>
   </div>
   {% endif %}
 </div>
 
-<div class="card">
-  <h2>3. LEG-Preis (aus dem Vertrag)</h2>
-  {% if preview.prices %}
-  <ul class="ts">
-    {% for p in preview.prices %}
-    <li>{{ p.label }}, {{ p.valid_from.strftime("%d.%m.%Y") }}–{{ p.valid_until.strftime("%d.%m.%Y") }}:
-      {{ p.local_rate_chf_kwh }} CHF/kWh Bezug &middot; {{ p.feed_in_rate_chf_kwh }} CHF/kWh Vergütung &middot;
-      {{ p.admin_fee_chf_kwh }} CHF/kWh Verwaltung</li>
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p class="ts">Kein Vertrag mit LEG-Preis in diesem Zeitraum in Kraft.</p>
-  {% endif %}
-</div>
+{{ completeness_card(completeness, preview.availability.sources, preview.availability.meters_with_data,
+                     preview.availability.meters_missing_data, preview.availability.unknown_meter_ids,
+                     preview.availability.reading_count, preview.availability.excluded) }}
+{{ prices_card(preview.prices) }}
+{{ participants_card(preview.line_items) }}
 
 <div class="card">
-  <h2>4. Berechnete Beträge je Teilnehmer</h2>
-  {% if preview.line_items %}
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Teilnehmer</th><th>Messpunkte</th>
-          <th>LEG-Bezug kWh</th><th>Rechnung CHF</th>
-          <th>LEG-Lieferung kWh</th><th>Gutschrift CHF</th>
-          <th>Saldo CHF</th>
-          <th>Netzbezug kWh (Info)</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for item in preview.line_items %}
-        <tr>
-          <td>{{ item.participant_label }}</td>
-          <td style="font-family:monospace;font-size:.8rem">{{ item.meter_ids | join(", ") }}</td>
-          <td>{{ item.local_received_kwh }}</td>
-          <td>{{ item.charge_chf }}</td>
-          <td>{{ item.local_supplied_kwh }}</td>
-          <td>{{ item.credit_chf }}</td>
-          <td><strong>{{ item.net_amount_chf }}</strong>
-            <div class="ts">{{ 'zu bezahlen' if item.net_amount_chf > 0 else ('Auszahlung' if item.net_amount_chf < 0 else '—') }}</div></td>
-          <td class="ts">{{ item.grid_import_kwh }}</td>
-        </tr>
-        {% endfor %}
-        <tr style="font-weight:bold;border-top:2px solid #e5e7eb">
-          <td colspan="2">Summe</td>
-          <td>{{ preview.total_local_kwh }}</td>
-          <td>{{ preview.total_leg_amount_chf }}</td>
-          <td></td>
-          <td>{{ preview.total_producer_credit_chf }}</td>
-          <td></td>
-          <td class="ts">{{ preview.total_grid_kwh }}</td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
-  <div class="field-hint" style="margin-top:8px">
-    Rechnung = LEG-Bezug × Bezugspreis, Gutschrift = LEG-Lieferung × Produzentenvergütung, je auf 0.01 CHF
-    gerundet; bei Teilnehmern in beiden Rollen wird verrechnet (Saldo). Netzbezug ist ein Kontrollwert — Reststrom, Netz und
-    Abgaben verrechnet der Netzbetreiber direkt.
-  </div>
-  {% else %}
-  <p class="ts">Für diesen Zeitraum liegen keine abrechenbaren Messdaten vor.</p>
-  {% endif %}
-
-  <form method="post" action="{{ url_for('billing', suffix='/save') }}" style="margin-top:16px">
+  <form method="post" action="{{ url_for('billing', suffix='/save') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="period_start" value="{{ preview.period_start }}">
     <input type="hidden" name="period_end" value="{{ preview.period_end }}">
-    <div class="actions-row">
+    <div class="actions-row" style="margin-top:0">
       <button type="submit" {{ 'disabled' if not preview.line_items }}>Als Entwurf speichern</button>
       <a class="btn btn-muted" href="{{ url_for('billing', suffix='/new') }}">Anderer Zeitraum</a>
     </div>
     {% if not preview.line_items %}
     <div class="field-hint" style="margin-top:6px">Speichern ist erst möglich, wenn abrechenbare LEG-Mengen
-      vorliegen (siehe Prüfpunkte oben).</div>
+      vorliegen (siehe Prüfung oben).</div>
     {% endif %}
   </form>
 </div>
-
+</div>
 {% endblock %}

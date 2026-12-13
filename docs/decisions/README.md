@@ -157,7 +157,10 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
   Begründung freigegeben; die Startseite wartet nach dem erwarteten Termin nicht mehr
 * [ADR-0035](ADR-0035-pruefpunkte-mit-tagen-freigabe-je-punkt-entwurf-loeschen.md) —
   Prüfpunkte nennen die fehlenden Tage, E31-Kontrolle pro Tag, Freigabe mit Häkchen und Begründung je Punkt;
-  verworfene Entwürfe (nie freigegeben) lassen sich löschen
+  verworfene Entwürfe (nie freigegeben) lassen sich löschen; Punkt 4 ersetzt durch ADR-0036
+* [ADR-0036](ADR-0036-pruefung-und-freigabe-als-tabelle.md) —
+  Prüfung und Freigabe als Tabelle: Prüfpunkte nach Ursache gruppiert, Begründung je Zeile mit «Übernehmen»
+  bis zur Freigabe änderbar, harte Punkte ohne Übersteuerung; Vorschau und Abrechnung neu aufgebaut
 
 ## Verbindlichkeit
 
