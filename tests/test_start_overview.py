@@ -6,7 +6,7 @@ Synthetic data only (Haus 1–4, Testweg, @example.ch, CH1000… meters).
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -19,6 +19,8 @@ from shareomat.database.sdat_day_values import process_pending
 from shareomat.database.start_overview import (
     ERROR,
     IDLE,
+    RUN,
+    SKIP,
     TODO,
     WAIT,
     Closing,
@@ -35,7 +37,8 @@ from shareomat.database.community import create_community, save_community
 from shareomat.models.community import Community
 from tests.test_auth import _setup_admin, server  # noqa: F401  (HTTP fixture)
 from tests.test_participant_workflow_0613 import _sign, _successor, _v1, db  # noqa: F401  (fixture)
-from tests.test_sdat_import_and_billing import DAY, MONTH_START, _import, _official_day, leg  # noqa: F401
+from tests.sdat_fixtures import Document, leg_day
+from tests.test_sdat_import_and_billing import DAY, MONTH_START, SLOTS, _import, _official_day, leg  # noqa: F401
 
 NEXT_DAY = date(2026, 12, 2)
 
@@ -123,7 +126,8 @@ def test_the_month_waits_for_the_monthly_delivery_then_asks_to_compute(leg):  # 
     today = date(2027, 1, 3)
     # Until the day table is built the start page says so and never unpacks the deliveries (ADR-0033).
     waiting = build_start_overview(db, today=today).closing
-    assert (waiting.status, waiting.steps[0].state) == ("Messdaten werden verarbeitet", WAIT)
+    assert waiting.status == "Messdaten werden verarbeitet"
+    assert [s.state for s in waiting.steps[:3]] == [RUN, IDLE, IDLE]          # nothing after it is current yet
     assert "werden verarbeitet" in waiting.hint
     process_pending(db)
     overview = build_start_overview(db, today=today)
@@ -144,6 +148,68 @@ def test_the_month_waits_for_the_monthly_delivery_then_asks_to_compute(leg):  # 
     assert (task.link.route, task.link.suffix) == ("billing", "/new")
     assert task.link.query == "?period_start=2026-12-01&period_end=2026-12-31"
     assert not [w for w in overview.waiting if w.title.startswith("Monatsdaten")]
+
+
+def _daily(start: datetime, name: str) -> Document:
+    """A daily delivery (report period one day) with the values of the local day starting at `start`."""
+    series = leg_day(["2.000"] * SLOTS, ["1.500"] * SLOTS, ["3.000"] * SLOTS, ["1.500"] * SLOTS, start=start)
+    return Document(series=series, report_start=start, report_end=start + timedelta(days=1), document_id=name)
+
+
+def test_without_a_monthly_delivery_the_month_is_billed_after_its_date(leg):  # noqa: F811
+    """ADR-0034: once the delivery date has passed and the daily deliveries reach the month end, the monthly
+    delivery is not waited for any more; the month is computed and released with a reason."""
+    db, _, tmp = leg
+    _import(db, tmp, "first.xml", _daily(MONTH_START, "D-01"))
+    _import(db, tmp, "last.xml", _daily(datetime(2026, 12, 30, 23, 0, tzinfo=timezone.utc), "D-31"))
+    process_pending(db)
+
+    on_the_date = build_start_overview(db, today=date(2027, 1, 7))       # 5th working day: still expected
+    # 02.–30.12. have no daily data: the monthly delivery may still bring them, so they are waited for.
+    assert [(s.title, s.state) for s in on_the_date.closing.steps[:3]] == [
+        ("Tagesdaten", WAIT), ("Monatsdaten", IDLE), ("Prüfen", IDLE)]
+    assert on_the_date.closing.status == "Wartet auf den Netzbetreiber"
+    assert [w.title for w in on_the_date.waiting if w.title.startswith("Monatsdaten")] == ["Monatsdaten Dezember 2026"]
+    assert not any(t.title.startswith("Abrechnung") for t in on_the_date.tasks)
+
+    after = build_start_overview(db, today=date(2027, 1, 8))
+    closing = after.closing
+    assert [(s.title, s.state) for s in closing.steps[:3]] == [
+        ("Tagesdaten (Lücken)", SKIP), ("Monatsdaten (fehlen)", SKIP), ("Prüfen", TODO)]
+    assert (closing.state, closing.status, closing.done) == (TODO, "Du bist dran", 0)
+    # The gap 02.–30.12. (no daily delivery in between) and the missing monthly delivery, both in the hint.
+    assert closing.hint.startswith("Für 02.–30.12. fehlen Messdaten des Netzbetreibers.")
+    assert closing.hint.endswith("Die Monatslieferung des Netzbetreibers für Dezember 2026 ist nicht gekommen. "
+                                 "Abgerechnet wird mit den Tageslieferungen; freigeben nur mit Begründung.")
+    [task] = [t for t in after.tasks if t.title.startswith("Abrechnung")]
+    assert task.title == "Abrechnung Dezember 2026: Abrechnung berechnen"
+    assert not [w for w in after.waiting if w.title.startswith("Monatsdaten")]
+
+
+def test_without_a_monthly_delivery_daily_data_not_reaching_the_month_end_still_wait(leg):  # noqa: F811
+    db, _, tmp = leg
+    _import(db, tmp, "first.xml", _daily(MONTH_START, "D-01"))
+    process_pending(db)
+    closing = build_start_overview(db, today=date(2027, 1, 20)).closing
+    assert closing.steps[1] == Step("Monatsdaten", WAIT) and closing.status == "Wartet auf den Netzbetreiber"
+
+
+def test_daily_data_are_done_only_without_gaps(leg):  # noqa: F811
+    db, _, tmp = leg
+    _import(db, tmp, "first.xml", _daily(MONTH_START, "D-01"))
+    process_pending(db)
+    # Only 01.12. delivered so far: nothing after the latest delivery counts as missing.
+    complete = build_start_overview(db, today=date(2027, 1, 3)).closing
+    assert complete.steps[0] == Step("Tagesdaten", "done")
+    _import(db, tmp, "last.xml", _daily(datetime(2026, 12, 30, 23, 0, tzinfo=timezone.utc), "D-31"))
+    process_pending(db)
+    gaps = build_start_overview(db, today=date(2027, 1, 3)).closing
+    assert gaps.steps[0] == Step("Tagesdaten", WAIT) and gaps.status == "Wartet auf den Netzbetreiber"
+    _import(db, tmp, "monthly.xml", _official_day(document_id="M-12"))       # whole month, but only 01.12. values
+    process_pending(db)
+    settled = build_start_overview(db, today=date(2027, 1, 3)).closing
+    assert [(s.title, s.state) for s in settled.steps[:3]] == [
+        ("Tagesdaten (Lücken)", SKIP), ("Monatsdaten", "done"), ("Prüfen", TODO)]
 
 
 def test_gap_ranges_name_the_days_without_data():
@@ -190,6 +256,20 @@ def test_the_page_shows_closing_and_system_but_no_energy_card_yet(leg, monkeypat
     # The energy card waits for the stored daily values (ADR-0032); nothing of it may show half-done.
     assert "Energie der Gemeinschaft" not in html and "kWh" not in html
     assert "/leg/" not in html                                          # one LEG: plain addresses (ADR-0017)
+
+
+def test_each_step_state_has_its_symbol_and_word(leg, monkeypatch):  # noqa: F811
+    """Operator, 13.12.2026: offen, am Laufen, fertig (wartet auf dich), erledigt; plus wartet / fehlt."""
+    db, _, tmp = leg
+    _import(db, tmp, "e66.xml", _official_day())
+    monkeypatch.setattr(dashboard, "_today", lambda: date(2027, 1, 3))
+    running = _page()                                                   # the day table is not built yet
+    assert 'class="step-run"' in running and 'title="am Laufen"' in running and 'M17.7 2.6v3.8h-3.8' in running
+    process_pending(db)
+    ready = _page()                                                     # monthly delivery there: «Prüfen» is yours
+    assert 'class="step-done"' in ready and 'title="erledigt"' in ready and 'm6 12.5 4 4L18 8.5' in ready
+    assert 'class="step-todo"' in ready and 'title="fertig, wartet auf dich"' in ready and 'M9 6.5v11l8.5-5.5z' in ready
+    assert 'class="step-idle"' in ready and 'title="offen"' in ready
 
 
 @pytest.mark.parametrize("query", [{"e": "<script>"}, {"d": "2026-13-01"}, {"d": "x' OR 1=1"}])

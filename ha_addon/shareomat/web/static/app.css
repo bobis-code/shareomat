@@ -668,6 +668,12 @@ textarea.mail-body { width: 100%; padding: 8px 10px; border: 1px solid #ddd; bor
 .ov2-steps li.step-wait > span { border-color: var(--wait); color: var(--wait); box-shadow: 0 0 0 5px var(--wait-bg); }
 .ov2-steps li.step-todo { color: var(--todo); font-weight: 700; }
 .ov2-steps li.step-todo > span { border-color: var(--todo); color: var(--todo); box-shadow: 0 0 0 5px var(--todo-bg); }
+.ov2-steps li.step-run { color: var(--wait); font-weight: 700; }
+.ov2-steps li.step-run > span { border-color: var(--wait); background: var(--wait-bg); color: var(--wait); box-shadow: 0 0 0 5px var(--wait-bg); }
+.ov2-steps li.step-run > span .ic { width: 22px; height: 22px; animation: ov2-spin 2.4s linear infinite; }
+.ov2-steps li.step-skip > span { border-style: dashed; color: var(--idle); }
+@keyframes ov2-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ov2-steps li.step-run > span .ic { animation: none; } }
 .ov2-hint { display: flex; gap: 12px; background: var(--idle-bg); border-radius: 10px; padding: 12px 14px; }
 .ov2-hint p { font-size: .9rem; color: var(--ink2); }
 .ov2-hint strong { color: var(--ink); }

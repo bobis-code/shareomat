@@ -827,9 +827,11 @@ def _official_monthly_basis(db_path: Path, period_start: date, period_end: date,
     1.12). EBL's daily deliveries carry no quality code (O6), so the month is
     recognised by a delivery whose report period covers the whole calendar
     month (sdat_store.covering_documents - assumption until the first real
-    monthly delivery). Hard: no such delivery, or a billed value only exists in daily
-    deliveries. Soft: a later daily delivery differs from the monthly value
-    (the newer value would be billed - clarify with the grid operator).
+    monthly delivery). Soft (release with a written reason, ADR-0034): no such
+    delivery - then the newest daily values are billed. Hard: a monthly
+    delivery exists but a billed value is only in daily deliveries. Soft: a
+    later daily delivery differs from the monthly value (the newer value would
+    be billed - clarify with the grid operator).
     """
     from shareomat.database.sdat_store import covering_documents, load_official_values
 
@@ -847,10 +849,13 @@ def _official_monthly_basis(db_path: Path, period_start: date, period_end: date,
         month_last = date(first.year + (first.month == 12), first.month % 12 + 1, 1) - timedelta(days=1)
         covering = covering_documents(db_path, *_period_bounds(first.replace(day=1), month_last))
         if not covering:
-            hard.append(
-                f"Datenquelle SDAT: Für {first.strftime('%m.%Y')} liegt noch keine Monatslieferung des "
+            # Operator, 13.12.2026: EBL sent no monthly E66 for November 2026 and did not answer; bill with the
+            # daily deliveries, confirmed with a written reason (ADR-0034). Until 0.6.60 a hard issue.
+            soft.append(
+                f"Datenquelle SDAT: Für {first.strftime('%m.%Y')} liegt keine Monatslieferung des "
                 "Netzbetreibers vor (eine Lieferung für den ganzen Monat, um den 5. Arbeitstag des Folgemonats). "
-                "Tageslieferungen sind nicht plausibilisiert und genügen für die Abrechnung nicht."
+                "Abgerechnet wird mit dem neuesten Stand der Tageslieferungen; diese sind nach VSE nicht "
+                "plausibilisiert. Freigabe nur mit Begründung. Kommen später andere Werte, meldet Shareomat das."
             )
             continue
         if effective_e66 is not None:

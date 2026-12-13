@@ -195,7 +195,8 @@ def test_eligibility_per_day_is_the_same_as_with_0635(migrated, reference):
 def test_every_month_bills_the_same_as_with_0635(migrated, reference, tmp_path):
     """kWh and CHF per participant, money balance, issues and sources of every month (concept 15.5).
 
-    Expected and documented deviation: the price label of a period without any billed day.
+    Expected and documented deviations: the price label of a period without any billed day; a month without a
+    monthly delivery of the grid operator was a hard issue with 0.6.35 and is a soft one since 0.6.61 (ADR-0034).
     """
     _sql(migrated, "UPDATE memberships SET review_note = ''")
     runtime = _runtime(tmp_path)
@@ -208,8 +209,12 @@ def test_every_month_bills_the_same_as_with_0635(migrated, reference, tmp_path):
         assert lines == expected["lines"], key
         assert [str(p.money.consumers), str(p.money.producers), str(p.money.admin_fee), str(p.money.rounding)] \
             == expected["money"], key
-        assert p.availability.hard_issues == expected["hard"], key
-        assert [i for i in p.availability.blocking_issues if i not in p.availability.hard_issues] == expected["soft"], key
+        expected_hard = [i for i in expected["hard"] if "liegt noch keine Monatslieferung" not in i]
+        assert p.availability.hard_issues == expected_hard, key
+        soft = [i for i in p.availability.blocking_issues if i not in p.availability.hard_issues]
+        now_soft = [i for i in soft if "liegt keine Monatslieferung" in i]
+        assert len(now_soft) == len(expected["hard"]) - len(expected_hard), key
+        assert [i for i in soft if i not in now_soft] == expected["soft"], key
         assert sorted(s.sha256 for s in p.availability.sources) == expected["sources"], key
         if lines:
             assert p.price_label == expected["tariff_name"], key

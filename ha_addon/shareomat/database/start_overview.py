@@ -25,6 +25,9 @@ Notes:
     * The expected date of a monthly delivery is the 5th working day of the
       following month (VSE SDAT-CH process 1.12, as in billing); holidays are
       not counted, so the page calls it "ungefähr".
+    * After that date, with daily deliveries up to the month end, the monthly
+      delivery is no longer waited for: "Monatsdaten (fehlen)", the month is
+      computed and released with a reason (ADR-0034).
 """
 
 from __future__ import annotations
@@ -59,6 +62,8 @@ _NAMES_SHOWN = 4
 
 # States of tasks, areas, steps and system lines; the template maps them to colour + symbol + word.
 ERROR, TODO, WAIT, OK, IDLE = "error", "todo", "wait", "ok", "idle"
+SKIP = "skip"               # a step that did not happen and is not waited for (monthly delivery missing, ADR-0034)
+RUN = "run"                 # Shareomat itself is working on the step (the day table is being built)
 
 
 @dataclass
@@ -97,7 +102,7 @@ class Area:
 @dataclass
 class Step:
     title: str
-    state: str                  # "done" | TODO | WAIT | IDLE
+    state: str                  # "done" | TODO | WAIT | IDLE | SKIP | RUN
 
 
 @dataclass
@@ -206,6 +211,31 @@ def _monthly_delivery(db_path: Path, first: date, last: date) -> bool:
     return bool(covering_documents(db_path, *_period_bounds(first, last)))
 
 
+def _monthly_missing(db_path: Path, month_first: date, today: date) -> bool:
+    """No monthly delivery although its date has passed and the daily deliveries reach the month end: the
+    month can be billed with them, released with a reason (ADR-0034). It is not waited for any longer."""
+    until = data_until(db_path)
+    return (until is not None and until >= _month_end(month_first)
+            and _fifth_working_day(_month_end(month_first) + timedelta(days=1)) < today)
+
+
+def _daily_step(sums, processing: bool, month_settled: bool) -> Step:
+    """Tagesdaten: done only when no quarter hour is missing. Gaps are waited for until the monthly delivery
+    came or is no longer expected (ADR-0034); then they are only named in the hint and need the release reason."""
+    if processing:
+        return Step("Tagesdaten", RUN)
+    check = sums.total_check
+    if check.expected > 0 and check.missing == 0:
+        return Step("Tagesdaten", "done")
+    return Step("Tagesdaten (Lücken)", SKIP) if month_settled and check.expected > 0 else Step("Tagesdaten", WAIT)
+
+
+def _monthly_step(monthly: bool, missing: bool) -> Step:
+    if monthly:
+        return Step("Monatsdaten", "done")
+    return Step("Monatsdaten (fehlen)", SKIP) if missing else Step("Monatsdaten", WAIT)
+
+
 def _gap_ranges(sums) -> list[str]:
     """Day ranges in which quarter hours are missing ("01.–06.11."), from period_sums' day rows."""
     ranges, start, previous = [], None, None
@@ -300,15 +330,15 @@ def _version_dates(versions, today: date) -> list[DateItem]:
     return dates
 
 
-def _run_steps(view: dict, monthly: bool) -> list[Step]:
+def _run_steps(view: dict, monthly: bool, missing: bool) -> list[Step]:
     by_key = {s["key"]: s for s in view["steps"]}
-    steps = [Step("Tagesdaten", "done"), Step("Monatsdaten", "done" if monthly else WAIT)]
+    steps = [Step("Tagesdaten", "done"), _monthly_step(monthly, missing)]
     for key, title in (("billing", "Prüfen"), ("issue", "Belege freigeben"), ("send", "Versand"),
                        ("payments", "Zahlungen"), ("payouts", "Auszahlung")):
         state = by_key.get(key, {}).get("state", "idle")
         steps.append(Step(title, {"done": "done", "todo": TODO, "blocked": TODO, "waiting": WAIT}.get(state, IDLE)))
     # Only the first unfinished step is "current"; later waiting ones are simply not reached yet.
-    current = next((i for i, s in enumerate(steps) if s.state != "done"), None)
+    current = next((i for i, s in enumerate(steps) if s.state not in ("done", SKIP)), None)
     for i, s in enumerate(steps):
         if current is not None and i > current and s.state == WAIT:
             s.state = IDLE
@@ -333,7 +363,8 @@ def _closing(db_path: Path, today: date) -> tuple[Closing | None, Item | None, l
             run.period_start >= last_month or not view["closed"]):
         first, last = run.period_start, run.period_end
         monthly = _monthly_delivery(db_path, first.replace(day=1), _month_end(first.replace(day=1)))
-        steps = _run_steps(view, monthly)
+        missing = not monthly and _monthly_missing(db_path, first.replace(day=1), today)
+        steps = _run_steps(view, monthly, missing)
         label = view["label"]
         nxt = view["next"]
         next_action = Link(nxt["action"]["label"], nxt["action"]["route"], nxt["action"]["suffix"],
@@ -345,23 +376,24 @@ def _closing(db_path: Path, today: date) -> tuple[Closing | None, Item | None, l
     else:
         first, last = last_month, _month_end(last_month)
         monthly = _monthly_delivery(db_path, first, last)
+        missing = not monthly and _monthly_missing(db_path, first, today)
         sums = _stored_sums(db_path, first, last)
         processing = sums is None
-        steps = [Step("Tagesdaten", "done" if sums is not None and sums.total_check.complete else WAIT),
-                 Step("Monatsdaten", "done" if monthly else WAIT),
-                 Step("Prüfen", TODO if monthly else IDLE)] + \
+        steps = [_daily_step(sums, processing, monthly or missing), _monthly_step(monthly, missing),
+                 Step("Prüfen", TODO if monthly or missing else IDLE)] + \
             [Step(t, IDLE) for t in ("Belege freigeben", "Versand", "Zahlungen", "Auszahlung")]
-        if steps[0].state == WAIT:
+        if steps[0].state in (WAIT, RUN):
             steps[1].state = IDLE
         label = _month_name(first)
         next_action = Link("Abrechnung berechnen", "billing", "/new",
-                           f"?period_start={first.isoformat()}&period_end={last.isoformat()}") if monthly else None
+                           f"?period_start={first.isoformat()}&period_end={last.isoformat()}") \
+            if monthly or missing else None
         closed = False
         released = False
         has_data = data_until(db_path) is not None if processing else sums.has_data
         if not has_data and not monthly:
             return None, None, []
-    current = next((s for s in steps if s.state != "done"), None)
+    current = next((s for s in steps if s.state not in ("done", SKIP)), None)
     if closed or current is None:
         state, status = OK, "Abgeschlossen"
     elif current.state == TODO:
@@ -384,6 +416,10 @@ def _closing(db_path: Path, today: date) -> tuple[Closing | None, Item | None, l
         if gaps:
             hint = (f"Für {', '.join(gaps)} fehlen Messdaten des Netzbetreibers. Die Abrechnung zeigt das als "
                     "Prüfpunkt; freigeben lässt sie sich dann nur mit Begründung, diese Tage fallen für alle weg.")
+    if missing and not released:
+        missing_text = (f"Die Monatslieferung des Netzbetreibers für {_month_name(first.replace(day=1))} ist nicht "
+                        "gekommen. Abgerechnet wird mit den Tageslieferungen; freigeben nur mit Begründung.")
+        hint = f"{hint} {missing_text}" if hint else missing_text
     closing = Closing(label=label, steps=steps, state=state, status=status, hint=hint, next_action=next_action,
                       period=(first, last))
     task = None
@@ -396,7 +432,7 @@ def _closing(db_path: Path, today: date) -> tuple[Closing | None, Item | None, l
 def _closing_waiting(db_path: Path, closing: Closing | None, today: date) -> tuple[list[Item], list[DateItem]]:
     """The grid operator's monthly delivery of the closing month and of the running month."""
     waiting, dates = [], []
-    if closing is not None and closing.period is not None and closing.steps[1].state != "done":
+    if closing is not None and closing.period is not None and closing.steps[1].state not in ("done", SKIP):
         first = closing.period[0].replace(day=1)
         expected = _fifth_working_day(_month_end(first) + timedelta(days=1))
         late = expected < today

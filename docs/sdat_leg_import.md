@@ -1239,6 +1239,20 @@ Weitere Beobachtungen:
 * Assumption / needs verification: Berichtszeitraum der Monatslieferung = ganzer Monat. Prüfen
   an der ersten Monatslieferung (Dezember 2026).
 
+**Ab 0.6.61 (ADR-0034):** Fehlt die Monatslieferung, sperrt das nicht mehr hart. Abgerechnet wird mit dem
+neuesten Stand der Tageslieferungen, freigegeben nur mit schriftlicher Begründung. Die Startseite wartet nach
+dem 5. Arbeitstag nicht mehr darauf, wenn die Tageslieferungen bis zum Monatsende reichen. Mit einer
+Monatslieferung gilt alles wie oben.
+
+Erste echte Monatsabrechnung (November 2026, Stand 13.12.2026, Dateien nur maskiert gelesen):
+
+* E31 kam am 03.12.2026 für den ganzen November (Absender-Rolle DEA, die E66 kommen von MDR).
+* Eine E66-Monatslieferung kam bis 13.12.2026 nicht; Anfrage an EBL vom 08.12.2026 offen.
+* Die Tageslieferungen wiederholen jeden Tag bis zu fünfmal. Nachträglich geändert hat sich nur die Aufteilung
+  LEG/Rest im Bezug einzelner Viertelstunden eines Tages, mit der Lieferung des Folgetags; das Total blieb gleich.
+* Der neueste Stand der Tageslieferungen ergibt dieselben LEG-Summen wie E31 (07.–30.11.; an 4 Tagen 0.001 kWh
+  Rundung). Für den 01.–06.11. enthält E31 LEG-Energie, E66 kamen für diese Tage keine.
+
 **Toleranz ab 0.6.18** (`shareomat/database/billing.py`, `_SDAT_RESOLUTION_KWH`):
 
 * Total − (LEG + Rest) von höchstens 0.001 kWh je Viertelstunde gilt als Rundung. Sie wird als

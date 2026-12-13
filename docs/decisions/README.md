@@ -152,6 +152,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0033](ADR-0033-tagestabelle-der-messdaten.md) —
   Tagestabelle der Messdaten: jeder Tag wird beim Eintreffen der Lieferung einmal gerechnet und in ganzen
   Wh gespeichert; Auswertung und Startseite lesen nur noch; Abrechnung unverändert
+* [ADR-0034](ADR-0034-abrechnen-ohne-monatslieferung-mit-begruendung.md) —
+  fehlt die Monatslieferung des Netzbetreibers, wird mit den Tageslieferungen abgerechnet und nur mit
+  Begründung freigegeben; die Startseite wartet nach dem erwarteten Termin nicht mehr
 
 ## Verbindlichkeit
 

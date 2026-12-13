@@ -15,6 +15,9 @@
   "chevron": '<path d="m9.5 6 6 6-6 6"/>',
   "chevrondown": '<path d="m6 9.5 6 6 6-6"/>',
   "refresh": '<path d="M20 12a8 8 0 1 1-2.35-5.65L20 8.7"/><path d="M20 3.5v5.2h-5.2"/>',
+  "running": '<path d="M20 12a8 8 0 0 1-13.7 5.6"/><path d="M6.3 21.4v-3.8h3.8"/><path d="M4 12a8 8 0 0 1 13.7-5.6"/><path d="M17.7 2.6v3.8h-3.8"/>',
+  "dash": '<path d="M7 12h10"/>',
+  "play": '<path d="M9 6.5v11l8.5-5.5z" fill="currentColor"/>',
   "info": '<circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5"/><path d="M12 7.5h.01"/>',
 } -%}
 <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ (_paths.get(name) or _paths["circle"])|safe }}</svg>

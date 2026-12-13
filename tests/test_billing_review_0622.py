@@ -7,6 +7,8 @@ import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
+import pytest
+
 from shareomat.database import billing
 from tests.contract_price import publish_price, remove_contracts
 from shareomat.models.tariff import Tariff
@@ -62,12 +64,22 @@ def test_amounts_are_exact_decimal_products(leg):
 # ── official data: monthly delivery and completeness ──
 
 
-def test_daily_deliveries_alone_never_allow_a_release(leg):
+def test_daily_deliveries_alone_are_billed_only_with_a_reason(leg):
+    """ADR-0034 (operator, 13.12.2026): no monthly delivery came; the daily values are billed, confirmed with a
+    written reason. Until 0.6.60 this was a hard issue."""
     db, runtime, tmp = leg
     daily = _official_day(report_start=DAY_START, report_end=DAY_START + timedelta(days=1))
     _import(db, tmp, "daily.xml", daily)
     preview = _preview(db, runtime)
-    assert any("noch keine Monatslieferung" in i for i in preview.availability.hard_issues)
+    assert not any("Monatslieferung" in i for i in preview.availability.hard_issues)
+    assert _issues(preview, "keine Monatslieferung") and _issues(preview, "Freigabe nur mit Begründung")
+    assert {i.participant_id: i.local_received_kwh for i in preview.line_items}["test-load"] == Decimal("144.0000")
+    draft = billing.save_draft(db, preview)
+    with pytest.raises(billing.BillingWorkflowError, match="Begründung"):
+        billing.release_billing_run(db, draft.id, runtime=runtime)
+    released = billing.release_billing_run(db, draft.id, override_reason="Keine Monatslieferung, EBL angefragt",
+                                           runtime=runtime)
+    assert released.status == "released"
 
 
 def test_value_only_in_a_daily_delivery_blocks(leg):

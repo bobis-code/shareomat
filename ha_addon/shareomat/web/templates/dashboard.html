@@ -91,9 +91,11 @@
   </div>
   <ol class="ov2-steps">
     {% for s in c.steps %}
-    <li class="step-{{ s.state }}"{% if s.state in ('todo', 'wait') %} aria-current="step"{% endif %}>
-      <span>{% if s.state == 'done' %}{{ ov_icon('checkplain') }}{% else %}{{ loop.index }}{% endif %}</span>{{ s.title }}
-      <em class="ov2-sr">{{ {'done': 'erledigt', 'todo': 'du bist dran', 'wait': 'wartet', 'idle': 'noch nicht dran'}[s.state] }}</em>
+    {% set state_word = {'idle': 'offen', 'run': 'am Laufen', 'todo': 'fertig, wartet auf dich', 'done': 'erledigt',
+                         'wait': 'wartet auf den Netzbetreiber', 'skip': 'fehlt, wird nicht mehr abgewartet'}[s.state] %}
+    <li class="step-{{ s.state }}"{% if s.state in ('todo', 'wait', 'run') %} aria-current="step"{% endif %} title="{{ state_word }}">
+      <span>{% if s.state == 'done' %}{{ ov_icon('checkplain') }}{% elif s.state == 'run' %}{{ ov_icon('running') }}{% elif s.state == 'todo' %}{{ ov_icon('play') }}{% elif s.state == 'skip' %}{{ ov_icon('dash') }}{% else %}{{ loop.index }}{% endif %}</span>{{ s.title }}
+      <em class="ov2-sr">{{ state_word }}</em>
     </li>
     {% endfor %}
   </ol>
