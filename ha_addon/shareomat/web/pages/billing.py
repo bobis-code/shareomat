@@ -31,6 +31,7 @@ from shareomat.database.billing import (
     BillingWorkflowError,
     cancel_billing_run,
     compute_billing_preview,
+    correction_notices,
     delete_discarded_draft,
     get_billing_run,
     list_billing_runs,
@@ -177,6 +178,8 @@ def handle_post(ctx: RequestContext) -> str | None:
             run = cancel_billing_run(ctx.db_path, run_id)
         except BillingWorkflowError as exc:
             raise FormError(str(exc))
+        for notice in correction_notices(run):   # a cancelled run needs no correction billing (0.6.66)
+            get_state().discard_warning(notice)
         get_state().set_flash("Entwurf verworfen." if run.released_at is None else "Abrechnung storniert.", ok=True)
         raise Redirect(url_for(ctx.ingress_path, "billing", suffix=f"/{run_id}"))
 

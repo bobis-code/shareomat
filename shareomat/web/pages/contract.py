@@ -1101,14 +1101,10 @@ def _flash_correction(ctx: RequestContext, result) -> None:
     changed = "; ".join(f"{label}: {old} → {new}" for label, old, new in result.changes)
     message = f"Korrigiert ({changed})."
     if result.affected_run_ids and ctx.runtime is not None:
-        from shareomat.database.billing import released_runs_differing
+        from shareomat.database.billing import participant_correction_notice, released_runs_differing
         differing = released_runs_differing(ctx.db_path, ctx.runtime, result.affected_run_ids)
         for run in differing:
-            label = run.period_label or f"{run.period_start} – {run.period_end}"
-            get_state().add_warning(
-                f"Freigegebene Abrechnung {label} würde nach einer Korrektur bei den Teilnehmerdaten anders "
-                "ausfallen. Sie bleibt unverändert – bitte prüfen, ob eine Korrekturabrechnung nötig ist."
-            )
+            get_state().add_warning(participant_correction_notice(run))
         if differing:
             message += " Korrekturabrechnung prüfen: siehe Hinweis auf der Übersicht."
     get_state().set_flash(message, ok=True)

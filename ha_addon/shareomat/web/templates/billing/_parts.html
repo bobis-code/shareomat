@@ -2,14 +2,25 @@
 {% from "components/ov_icons.html" import ov_icon %}
 
 {# Title, status and the four key figures. #}
-{% macro summary(title, dates, status_label, status_class, items) %}
+{# Status of a saved billing run: colour + symbol + word (0.6.66). Presentation only, the status itself is unchanged. #}
+{% macro run_status(run, long=false) -%}
+{%- set discarded = run.status == 'cancelled' and not run.released_at -%}
+{%- set kind = 'discarded' if discarded else run.status -%}
+{%- set look = {'draft': ('bl-badge-open', 'clock', 'Entwurf, nicht freigegeben' if long else 'Entwurf'),
+                'released': ('bl-badge-ok', 'check', 'Freigegeben'),
+                'cancelled': ('bl-badge-cancelled', 'cross', 'Storniert'),
+                'discarded': ('bl-badge-idle', 'dash', 'Verworfen')}.get(kind, ('bl-badge-idle', 'dash', run.status)) -%}
+<span class="bl-badge {{ look[0] }}">{{ ov_icon(look[1]) }}{{ look[2] }}</span>
+{%- endmacro %}
+
+{% macro summary(title, dates, status_label, status_class, items, badge=none) %}
 <div class="card bl-summary">
   <div class="bl-head">
     <div>
       <h2 class="bl-title">Abrechnung {{ title }}</h2>
       <div class="ts">{{ dates }}</div>
     </div>
-    <span class="bl-badge {{ status_class }}">{{ status_label }}</span>
+    {% if badge %}{{ badge }}{% else %}<span class="bl-badge {{ status_class }}">{{ status_label }}</span>{% endif %}
   </div>
   <div class="bl-kpis">
     <div class="bl-kpi"><div class="bl-kpi-label">Abgerechneter LEG-Bezug</div>

@@ -1,15 +1,13 @@
 {% extends "base.html" %}
-{% from "billing/_parts.html" import summary, review_table, completeness_card, prices_card, participants_card with context %}
+{% from "billing/_parts.html" import summary, run_status, review_table, completeness_card, prices_card, participants_card with context %}
 {% block title %}Abrechnung{% endblock %}
 {% block heading %}Abrechnung {{ detail.run.period_start|local_date }} – {{ detail.run.period_end|local_date }} (Version {{ detail.run.version }}){% endblock %}
 {% block content %}
 {% set run = detail.run %}
 {% set discarded = run.status == 'cancelled' and not run.released_at %}
-{% set status_label = 'Verworfen' if discarded else {'draft': 'Entwurf, nicht freigegeben', 'released': 'Freigegeben', 'cancelled': 'Storniert'}.get(run.status, run.status) %}
-{% set status_class = {'draft': 'bl-badge-open', 'released': 'bl-badge-ok'}.get(run.status, 'bl-badge-idle') %}
 <div class="bl">
 {{ summary(period_title, (run.period_start|local_date) ~ ' – ' ~ (run.period_end|local_date) ~ ' · Version ' ~ run.version,
-           status_label, status_class, detail.line_items) }}
+           none, none, detail.line_items, badge=run_status(run, long=true)) }}
 
 {% if recipient_changes %}
 <div class="card">

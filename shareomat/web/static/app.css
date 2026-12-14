@@ -781,10 +781,18 @@ textarea.mail-body { width: 100%; padding: 8px 10px; border: 1px solid #ddd; bor
 .bl .card h2 { font-size: 1.1rem; font-weight: 700; color: var(--ink); margin-bottom: 14px; }
 .bl-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .bl-title { font-size: 1.4rem !important; margin-bottom: 2px !important; }
-.bl-badge { display: inline-block; padding: 5px 12px; border-radius: 99px; font-size: .82rem; font-weight: 650; }
-.bl-badge-open { background: var(--soft-bg); color: var(--soft); border: 1px solid var(--soft-line); }
-.bl-badge-ok { background: var(--done-bg); color: var(--done); border: 1px solid var(--done-line); }
-.bl-badge-idle { background: #f1f5f9; color: var(--ink2); border: 1px solid var(--line); }
+.bl-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 99px;
+  font-size: .92rem; font-weight: 700; white-space: nowrap; }
+.bl-badge .ic { width: 17px; height: 17px; flex-shrink: 0; }
+.bl-badge-open { background: var(--soft-bg, #fff7ed); color: var(--soft, #c2410c); border: 1px solid var(--soft-line, #fed7aa); }
+.bl-badge-ok { background: var(--done-bg, #f0fdf4); color: var(--done, #15803d); border: 1px solid var(--done-line, #bbf7d0); }
+.bl-badge-idle { background: #f1f5f9; color: var(--ink2, #475569); border: 1px solid var(--line, #e2e8f0); }
+.bl-badge-cancelled { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+/* Billing list (0.6.66): a cancelled run's whole row is tinted; on the phone the rows become cards
+   (table.cards), period and status first, no sideways scrolling. */
+.bl-runs .bl-run-period { white-space: nowrap; font-weight: 600; }
+.bl-runs tr.bl-run-cancelled td { background: #fff5f5; }
+table.cards.bl-runs tr.bl-run-cancelled { background: #fff5f5; border-color: #fecaca; }
 .bl-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
 .bl-kpi { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
 .bl-kpi-label { font-size: .8rem; color: var(--ink2); margin-bottom: 4px; }

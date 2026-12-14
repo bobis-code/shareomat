@@ -472,7 +472,7 @@ def _log_automatic_functions(runtime: RuntimeConfig, db_path: Path, sparkplug_ho
 
 def _notice_released_corrections(db_path: Path, runtime: RuntimeConfig, outcomes: list) -> None:
     """New official data for an already released period: a notice, never a change (ADR-0001/0008)."""
-    from shareomat.database.billing import released_runs_needing_review
+    from shareomat.database.billing import new_data_correction_notice, released_runs_needing_review
     from shareomat.database.sdat_store import imported_period
 
     periods = [imported_period(db_path, o.sha256) for o in outcomes if o.imported and not o.skipped]
@@ -481,11 +481,7 @@ def _notice_released_corrections(db_path: Path, runtime: RuntimeConfig, outcomes
         return
     start, end = min(p[0] for p in periods), max(p[1] for p in periods)
     for run in released_runs_needing_review(db_path, runtime, start, end):
-        label = run.period_label or f"{run.period_start} – {run.period_end}"
-        get_web_state().add_warning(
-            f"Freigegebene Abrechnung {label} weicht von neu importierten offiziellen SDAT-Daten ab. "
-            "Sie bleibt unverändert – bitte prüfen, ob eine Korrekturabrechnung nötig ist."
-        )
+        get_web_state().add_warning(new_data_correction_notice(run))
         logger.warning("Released billing run %s differs from newly imported SDAT data", run.id)
 
 

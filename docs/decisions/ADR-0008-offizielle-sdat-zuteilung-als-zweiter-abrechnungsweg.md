@@ -71,6 +71,10 @@ offiziellen Zuteilung in diesem ADR gelten weiter.
    * Neue offizielle Daten für einen freigegebenen Zeitraum führen nur zu einem Hinweis
      «Korrekturabrechnung prüfen». Dafür rechnet Shareomat neu und vergleicht den
      Ergebnis-Fingerabdruck.
+   * Ergänzung 0.6.66: Wird die betroffene Abrechnung storniert, verschwindet der Hinweis, weil nichts
+     mehr zu prüfen ist. Das gilt auch für den gleichen Hinweis nach einer Korrektur der
+     Teilnehmerdaten. Der Hinweis liegt nur im Arbeitsspeicher; bis 0.6.65 blieb er nach dem Stornieren
+     bis zum nächsten Neustart stehen.
    * Neue Daten zwischen Entwurf und Freigabe verhindern die Freigabe, wie bisher bei
      geänderten Messdateien.
 7. **Getrennte Vorgänge:** Empfang (SX-1), Import (SX-2) und Abrechnung/Freigabe sind

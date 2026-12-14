@@ -1044,6 +1044,27 @@ def _differs_from_released(db_path: Path, run: BillingRun, current: BillingPrevi
             or sorted(s.sha256 for s in stored.sources) != sorted(s.sha256 for s in current.availability.sources))
 
 
+def _notice_label(run: BillingRun) -> str:
+    return run.period_label or f"{run.period_start} – {run.period_end}"
+
+
+def new_data_correction_notice(run: BillingRun) -> str:
+    """Dashboard notice: new official data would change this released run (main.py, after an import)."""
+    return (f"Freigegebene Abrechnung {_notice_label(run)} weicht von neu importierten offiziellen SDAT-Daten ab. "
+            "Sie bleibt unverändert – bitte prüfen, ob eine Korrekturabrechnung nötig ist.")
+
+
+def participant_correction_notice(run: BillingRun) -> str:
+    """Dashboard notice: corrected participant data would change this released run (contract page)."""
+    return (f"Freigegebene Abrechnung {_notice_label(run)} würde nach einer Korrektur bei den Teilnehmerdaten "
+            "anders ausfallen. Sie bleibt unverändert – bitte prüfen, ob eine Korrekturabrechnung nötig ist.")
+
+
+def correction_notices(run: BillingRun) -> tuple[str, str]:
+    """Both notices of a run; cancelling the run removes them, nothing is left to check (0.6.66)."""
+    return new_data_correction_notice(run), participant_correction_notice(run)
+
+
 def released_runs_needing_review(db_path: Path, runtime: RuntimeConfig, start: datetime, end: datetime) -> list[BillingRun]:
     """Released runs overlapping [start, end) whose recomputation no longer gives the released result.
 
