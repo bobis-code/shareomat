@@ -2,7 +2,7 @@
 
 ## Status
 
-Angenommen (13.12.2026, Entscheid des Betreibers). Gebaut in 0.6.61.
+Angenommen (13.12.2026, Entscheid des Betreibers). Gebaut in 0.6.61. Teilweise ersetzt durch ADR-0040 (0.6.67).
 
 Verhältnis zu anderen ADRs:
 
@@ -78,3 +78,11 @@ Verhältnis zu anderen ADRs:
 ## Überprüfung
 
 Sobald EBL auf die Anfrage vom 08.12.2026 antwortet, oder mit der ersten echten E66-Monatslieferung.
+
+## Nachtrag 16.12.2026: Antwort des Netzbetreibers
+
+Die offene Frage ist beantwortet: Der Monatsversand ist die E31 (3. Arbeitstag). Mit ihrem Erhalt gelten die Daten
+des Monats als plausibilisiert. Alle Bestätigungen stehen in `docs/sdat_leg_import.md`, Abschnitt 2.2.
+
+**ADR-0040** (0.6.67) ersetzt darum, was als Monatsversand zählt: die E31 statt einer E66 über den ganzen Monat. Der
+Grundsatz bleibt: Fehlt er, lässt sich der Monat mit Begründung freigeben.

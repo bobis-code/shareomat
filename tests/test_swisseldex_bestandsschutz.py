@@ -112,8 +112,9 @@ def test_automatic_import_during_a_release_refuses_it_and_a_retry_releases(case,
     Until 0.6.33 the automatic import only ran with the data source SDAT and this
     test checked that the default (CSV) source skipped it. SDAT is now the only
     source (ADR-0012), so the import always runs and the release guard
-    (PRAGMA data_version) refuses. The draft stays; as the new delivery is part of
-    the basis, the draft is recomputed and the new draft releases.
+    refuses: what arrived meanwhile was not looked at yet. The draft stays. Here the new
+    delivery brings the same values, so the same draft releases on the next try
+    (ADR-0040; until 0.6.66 it had to be computed again). Other values: test_month_process_0667.
     """
     db, runtime, run_id, _ = case
     box = FakeMailbox()
@@ -138,8 +139,4 @@ def test_automatic_import_during_a_release_refuses_it_and_a_retry_releases(case,
     assert synced[0]["downloaded"] == 2 and synced[0]["import"] != "-"
     assert billing.get_billing_run(db, run_id).run.status == "draft"
     monkeypatch.setattr(billing, "compute_billing_preview", real_preview)
-    with pytest.raises(billing.BillingWorkflowError, match="neu berechnen"):
-        billing.release_billing_run(db, run_id, runtime=runtime)
-    draft = billing.get_billing_run(db, run_id).run
-    new_run = billing.save_draft(db, real_preview(db, runtime, draft.period_start, draft.period_end))
-    assert billing.release_billing_run(db, new_run.id, runtime=runtime).status == "released"
+    assert billing.release_billing_run(db, run_id, runtime=runtime).status == "released"

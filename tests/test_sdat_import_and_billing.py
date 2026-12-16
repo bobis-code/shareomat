@@ -70,7 +70,7 @@ def _official_day(consumer_local="1.500", producer_local="1.500", conditions=Non
     """Consumer draws 2 kWh, producer feeds 3 kWh per quarter hour; EBL shares 1.5 kWh (not min(2, 3) = 2).
 
     By default the header's report period is the whole month, i.e. it stands for the grid operator's
-    monthly delivery (billing needs one, 0.6.22); pass report_start/report_end for a daily delivery.
+    E66 over a whole month (no confirmation by itself, ADR-0040); pass report_start/report_end for a daily delivery.
     """
     series = leg_day(["2.000"] * SLOTS, [consumer_local] * SLOTS, ["3.000"] * SLOTS, [producer_local] * SLOTS,
                      conditions=conditions)
@@ -272,9 +272,10 @@ def test_e31_crosscheck_is_only_a_hint(leg):
     db, runtime, tmp = leg
     _import(db, tmp, "e66.xml", _official_day())
     issues = billing.compute_billing_preview(db, runtime, DAY, DAY).availability.blocking_issues
-    assert any("Keine E31-Summen" in issue for issue in issues)
+    assert any("kein Monatsversand (E31)" in issue for issue in issues)
     e31 = Document(document_type="E31", document_id="E31", series=[
-        Series("12Y-TESTAREA000X", "consumption", "local", ["1.400"] * SLOTS)])
+        Series("12Y-TESTAREA000X", "consumption", "local", ["1.400"] * SLOTS)],
+        report_start=MONTH_START, report_end=MONTH_END)
     assert _import(db, tmp, "e31.xml", e31).imported
     preview = billing.compute_billing_preview(db, runtime, DAY, DAY)
     assert any("E31-Kontrolle: An 1 Tag(en) mit E66-Werten" in issue and "Verbrauch/LEG-Energie" in issue

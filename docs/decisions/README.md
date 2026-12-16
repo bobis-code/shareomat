@@ -170,6 +170,9 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0039](ADR-0039-betraege-auf-1-rappen-keine-5-rappen-rundung.md) —
   Beträge bleiben auf 1 Rappen gerundet, keine 5-Rappen-Rundung (Abklärung des Betreibers: Art. 1 WZG,
   bargeldlos keine Pflicht, Art. 19f/19g StromVV ohne Rundungsvorschrift)
+* [ADR-0040](ADR-0040-e31-bestaetigt-den-monat.md) —
+  Die E31 bestätigt den Monat als plausibilisiert (ersetzt die E66-Monatsregel aus ADR-0034); Rundung je
+  Viertelstunde; gleiche Werte aus einer neuen Datei sind keine Änderung; Termin 3. Arbeitstag
 
 ## Verbindlichkeit
 

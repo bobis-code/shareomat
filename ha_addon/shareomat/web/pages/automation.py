@@ -68,8 +68,8 @@ STEP_LABELS = {
     STEP_EMAIL: "Rechnungen automatisch per E-Mail versenden",
 }
 STEP_TEXT = {
-    STEP_BILLING: "Legt einen Entwurf an, sobald die Monatslieferung des Netzbetreibers vollständig ist. Prüfen und "
-                  "freigeben tun Sie.",
+    STEP_BILLING: "Legt einen Entwurf an, sobald der Monatsversand (E31) des Netzbetreibers da ist, die Einzelwerte "
+                  "(E66) vollständig sind und die Summen stimmen. Prüfen und freigeben tun Sie.",
     STEP_INVOICES: "Erstellt Rechnungen und Gutschriften, nachdem Sie eine Abrechnung freigegeben haben. Nie für eine "
                    "Abrechnung, die mit Begründung freigegeben wurde oder schon Belege hat.",
     STEP_EMAIL: "Versendet erstellte Rechnungen und Gutschriften. Keine Mahnungen, keine Stornobelege.",

@@ -59,7 +59,7 @@ Summen stimmen mit Shareomat überein.
 | Stand | Was |
 |---|---|
 | **Mit einer echten LEG im Einsatz** (Home-Assistant-Add-on) | Empfang und Auswertung der SDAT-Daten, Rohdatensicherung, LEG-Verwaltung und Vertrag, E-Mail-Versand |
-| **Umgesetzt, mit automatischen Tests geprüft** | Monatsabrechnung, Belege, Zahlungen, mehrere LEG, Rollen, Datenexport, automatische Sicherung, Wiederherstellung. Die erste Abrechnung mit einer echten Monatslieferung steht noch aus |
+| **Umgesetzt, mit automatischen Tests geprüft** | Monatsabrechnung, Belege, Zahlungen, mehrere LEG, Rollen, Datenexport, automatische Sicherung, Wiederherstellung. Die erste echte Monatsabrechnung steht noch aus |
 | **In der Erprobung** | Automatik |
 | **Umgesetzt, von mir noch nicht vollständig durchgespielt** | Eigenständiger Betrieb mit Docker, nativ mit Python oder als Linux-Dienst. Rückmeldungen sind willkommen |
 | **Geplant** | ZEV und vZEV, Import von Bankdateien |

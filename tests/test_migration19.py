@@ -220,7 +220,8 @@ def test_every_month_bills_the_same_as_with_0635(migrated, reference, tmp_path):
     Expected and documented deviations: the price label of a period without any billed day; a month without a
     monthly delivery of the grid operator was a hard issue with 0.6.35 and is a soft one since 0.6.61 (ADR-0034);
     since 0.6.62 (ADR-0035) missing quarter hours name their days and the E31 check compares per day, so for
-    those points only what 0.6.35 also said is compared (counts, whether an E31 point exists).
+    those points only what 0.6.35 also said is compared (counts, whether an E31 point exists); since 0.6.67
+    (ADR-0040) a month without any E66 value is not reported as lacking its E31 as well.
     """
     _sql(migrated, "UPDATE memberships SET review_note = ''")
     runtime = _runtime(tmp_path)
@@ -236,9 +237,10 @@ def test_every_month_bills_the_same_as_with_0635(migrated, reference, tmp_path):
         expected_hard = [i for i in expected["hard"] if "liegt noch keine Monatslieferung" not in i]
         assert p.availability.hard_issues == expected_hard, key
         soft = [i for i in p.availability.blocking_issues if i not in p.availability.hard_issues]
-        now_soft = [i for i in soft if "liegt keine Monatslieferung" in i]
+        now_soft = [i for i in soft if "liegt kein Monatsversand (E31)" in i]
         assert len(now_soft) == len(expected["hard"]) - len(expected_hard), key
-        assert _as_0635([i for i in soft if i not in now_soft]) == _as_0635(expected["soft"]), key
+        expected_soft = [i for i in expected["soft"] if lines or not i.startswith("Keine E31-Summen")]
+        assert _as_0635([i for i in soft if i not in now_soft]) == _as_0635(expected_soft), key
         assert sorted(s.sha256 for s in p.availability.sources) == expected["sources"], key
         if lines:
             assert p.price_label == expected["tariff_name"], key

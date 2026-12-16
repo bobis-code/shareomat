@@ -390,12 +390,12 @@ SQLite verwirft dann die offene Transaktion.
 
 `shareomat/database/billing.py` liest die offiziellen Werte der Periode aus
 `sdat_series` (für jeden Wert die zuletzt gelieferte gültige Fassung), prüft
-Monatslieferung, Vollständigkeit, Clearing und Geldabstimmung und zeigt eine
+Monatsversand (E31), Vollständigkeit, Clearing und Geldabstimmung und zeigt eine
 Vorschau. Eine Viertelstunde, in der ein Wert des Netzbetreibers fehlt, wird für
 die ganze LEG nicht abgerechnet; freigeben lässt sich das nur mit Begründung, und
 auch ein solcher Lauf ist verrechenbar (ADR-0013). Ein Entwurf wird gespeichert und erst nach erneuter Berechnung
-freigegeben; ändert sich dazwischen etwas in der Datenbank, wird die Freigabe
-verweigert.
+freigegeben; haben sich Werte oder Prüfpunkte geändert, wird die Freigabe
+verweigert (ADR-0040).
 
 ---
 
@@ -548,8 +548,9 @@ architektur-relevanten Punkte, Stand 2026-12-03:
   **noch nicht vollständig durchgespielt**.
 * **Keine automatischen Browser-Tests** der Weboberfläche: `pytest` prüft die
   Seiten über echte HTTP-Anfragen, bedient wird sie von Hand.
-* **Erste Monatslieferung** des Netzbetreibers: Die Erkennung ist eine Annahme, bis
-  die erste echte vorliegt (Needs verification, ADR-0031).
+* **Monatsversand des Netzbetreibers:** Die E31 weist den Monat als plausibilisiert aus
+  (ADR-0040). Offen ist, wie der Netzbetreiber spätere Korrekturen kennzeichnet
+  (`docs/sdat_leg_import.md`, Abschnitt 8).
 * **EBL-Tarife** über den LEG-Service (`external_data/ebl.py`) sind ein Platzhalter,
   der einen klaren Fehler wirft.
 * **`supplier_tariffs`-Tabelle** existiert im Schema, wird von nichts

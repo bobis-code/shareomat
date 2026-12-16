@@ -38,29 +38,37 @@ _ACTION = "review_reason"
 _MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
            "November", "Dezember")
 
+KIND_MISSING, KIND_MONTHLY, KIND_E31_DIFF = "missing", "monthly", "e31_diff"
+KIND_E31_MISSING, KIND_DOWNGRADE = "e31_missing", "downgrade"
+# What only the grid operator can settle: values missing, not confirmed or contradicting its E31 (ADR-0040).
+OPERATOR_KINDS = frozenset({KIND_MISSING, KIND_MONTHLY, KIND_E31_DIFF, KIND_E31_MISSING})
+
 # Soft check points by cause: (key, title, patterns of billing.py's texts). Order = order of the rows.
 _SOFT_KINDS = (
-    ("missing", "Fehlende Messdaten", (
+    (KIND_MISSING, "Fehlende Messdaten", (
         r"^Messpunkt \S+ \((?:Bezug|Einspeisung)\): \d+ von \d+ Viertelstunden ohne Messwert",
         r"^Nicht abgerechnet: \d+ Viertelstunde",
         r"^E31-Kontrolle: Für .+ fehlen die E66-Werte",
     )),
-    ("monthly", "Monatslieferung fehlt", (r"^Datenquelle SDAT: Für \S+ liegt keine Monatslieferung",)),
-    ("e31_diff", "E31-/E66-Abweichungen", (r"^E31-Kontrolle: An \d+ Tag",)),
-    ("e31_missing", "E31-Kontrolle nicht möglich", (
+    # The second pattern: runs stored before 0.6.67 (ADR-0034).
+    (KIND_MONTHLY, "Monatsversand (E31) fehlt", (r"^Datenquelle SDAT: Für \S+ liegt kein Monatsversand",
+                                                r"^Datenquelle SDAT: Für \S+ liegt keine Monatslieferung")),
+    (KIND_E31_DIFF, "E31-/E66-Abweichungen", (r"^E31-Kontrolle: An \d+ Tag",)),
+    (KIND_E31_MISSING, "E31-Kontrolle nicht möglich", (
         r"^E31-Kontrolle: Für .+ fehlen die E31-Summen", r"^Keine E31-Summen")),
+    # Only in runs stored before 0.6.67; since then the E31 decides.
     ("later_daily", "Spätere Tageslieferung weicht ab", (r"aus einer Tageslieferung, die nach der Monatslieferung",)),
     ("split", "Aufteilung LEG / Rest fehlt", (r"fehlt LEG- oder Restenergie",)),
     ("substitute", "Ersatzwerte des Netzbetreibers", (r"enthalten Ersatzwerte",)),
-    ("downgrade", "Vorläufige Werte nicht übernommen", (r"vorläufige Werte kamen nach",)),
+    (KIND_DOWNGRADE, "Vorläufige Werte nicht übernommen", (r"vorläufige Werte kamen nach",)),
     ("unconfirmed", "Beitritt nicht bestätigt", (r"^Beitritt vom Netzbetreiber noch nicht bestätigt",)),
     ("leg_start", "LEG-Start nicht erfasst", (r"LEG-Start ist unter",)),
 )
 # Examples in the empty reason field (operator, 13.12.2026: «sonst weiss der User gar nicht, was dort hinein soll»).
 _HINTS = {
     "missing": "z. B. Für diese Tage hat der Netzbetreiber keine Werte geliefert; nachgefordert am …",
-    "monthly": "z. B. Keine Monatslieferung erhalten; Anfrage beim Netzbetreiber vom … noch unbeantwortet",
-    "e31_diff": "z. B. Abweichung beim Netzbetreiber angefragt am …; abgerechnet werden die Einzelwerte (E66)",
+    "monthly": "z. B. Kein Monatsversand (E31) erhalten; Anfrage beim Netzbetreiber vom … noch unbeantwortet",
+    "e31_diff": "z. B. Abweichung dem Netzbetreiber gemeldet am …; abgerechnet werden die Einzelwerte (E66)",
     "e31_missing": "z. B. Der Netzbetreiber hat für diese Tage keine E31-Summen geliefert",
 }
 _HARD_TITLES = (
@@ -149,13 +157,6 @@ def _search(pattern: str, text: str, group: int = 1) -> str:
     return match.group(group) if match else ""
 
 
-def _kind_of(message: str) -> tuple[str, str] | None:
-    for key, title, patterns in _SOFT_KINDS:
-        if any(re.search(p, message) for p in patterns):
-            return key, title
-    return None
-
-
 def _e66_amount(clause: str) -> str:
     """The amount in a «Nicht abgerechnet» point: "X kWh", "mindestens X kWh …" or "" (unknown)."""
     if "unbekannt, der Netzbetreiber" in clause:
@@ -193,7 +194,8 @@ def _describe_missing(row: ReviewRow) -> None:
         row.effect = f"Menge: {e66}."
     else:
         row.effect = "Menge unbekannt: keine Werte und keine E31-Summen des Netzbetreibers für diese Zeit."
-    row.measure = "Beim Netzbetreiber nachfordern oder Beitritt / bestätigten LEG-Start prüfen."
+    row.measure = ("Beim Netzbetreiber melden und die Einzelwerte (E66) nachfordern, oder Beitritt / bestätigten "
+                   "LEG-Start prüfen.")
 
 
 def _describe(row: ReviewRow) -> None:
@@ -202,12 +204,13 @@ def _describe(row: ReviewRow) -> None:
     if row.key == "missing":
         _describe_missing(row)
     elif row.key == "monthly":
-        month = _search(r"Für (\d{2}\.\d{4}) liegt", first)
-        if month:
-            row.period = f"{_MONTHS[int(month[:2]) - 1]} {month[3:]}"
-        row.description = "Die offizielle Monatslieferung des Netzbetreibers liegt nicht vor."
-        row.effect = ("Abgerechnet wird mit den Tageslieferungen; diese sind nach VSE nicht plausibilisiert. Kommen "
-                      "später andere Werte, meldet Shareomat das.")
+        months = [_search(r"Für (\d{2}\.\d{4}) liegt", m) for m in row.messages]
+        row.period = ", ".join(f"{_MONTHS[int(m[:2]) - 1]} {m[3:]}" for m in months if m)
+        row.description = ("Der Netzbetreiber hat den Monat noch nicht mit dem Monatsversand (E31) als plausibilisiert "
+                           "bestätigt.")
+        row.effect = ("Abgerechnet wird mit den Tageslieferungen; sie können falsche Werte enthalten. Kommen später "
+                      "andere Werte, meldet Shareomat das.")
+        row.measure = "Den Monatsversand abwarten oder beim Netzbetreiber nachfragen."
     elif row.key == "e31_diff":
         days = _search(r"An (\d+) Tag", first)
         largest = _search(r"grösste Abweichung ([\d.]+) kWh", first)
@@ -215,7 +218,7 @@ def _describe(row: ReviewRow) -> None:
         row.description = ("Die Summe der Einzelwerte (E66) weicht an einzelnen Tagen von den LEG-Summen des "
                            "Netzbetreibers (E31) ab.")
         row.effect = f"Grösste Abweichung {largest} kWh. Abgerechnet werden die Einzelwerte (E66)."
-        row.measure = "Bei mehr als Rundung beim Netzbetreiber nachfragen."
+        row.measure = "Beim Netzbetreiber melden: Es fehlen noch korrigierte Einzelwerte (E66)."
     elif row.key == "e31_missing":
         row.period = ", ".join(p for p in (_search(r"^E31-Kontrolle: Für (.+?) fehlen", m) for m in row.messages) if p)
         row.description = ("Für diese Zeit liegen keine LEG-Summen (E31) des Netzbetreibers vor; die Einzelwerte "
@@ -239,6 +242,18 @@ def _released_reasons(text: str) -> dict[str, str]:
 # ── Public functions ─────────────────────────────────────────────────────────
 
 
+def kind_of(message: str) -> str:
+    """The cause of a soft check point (key in _SOFT_KINDS), "" for a hard or unknown one."""
+    for key, _, patterns in _SOFT_KINDS:
+        if any(re.search(p, message) for p in patterns):
+            return key
+    return ""
+
+
+def kind_title(key: str) -> str:
+    return next((title for k, title, _ in _SOFT_KINDS if k == key), "")
+
+
 def build_review(hard: list[str], soft: list[str], notes: list[str], reasons: dict[str, str] | None = None) -> Review:
     """The check table from the check points of a computation or a stored run."""
     reasons = reasons or {}
@@ -250,13 +265,12 @@ def build_review(hard: list[str], soft: list[str], notes: list[str], reasons: di
     grouped: dict[str, ReviewRow] = {}
     unknown: list[ReviewRow] = []
     for message in soft:
-        kind = _kind_of(message)
-        if kind is None:
+        key = kind_of(message)
+        if not key:
             unknown.append(ReviewRow(key=f"other:{len(unknown) + 1}", severity=SOFT, title="Prüfpunkt",
                                      messages=[message]))
             continue
-        key, title = kind
-        grouped.setdefault(key, ReviewRow(key=key, severity=SOFT, title=title)).messages.append(message)
+        grouped.setdefault(key, ReviewRow(key=key, severity=SOFT, title=kind_title(key))).messages.append(message)
     for key, _, _ in _SOFT_KINDS:
         if key in grouped:
             _describe(grouped[key])

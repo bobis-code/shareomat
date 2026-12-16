@@ -139,13 +139,14 @@ def test_amounts_from_the_e66_alone():
 
 
 def test_rounding_between_e31_and_e66_is_a_note_more_is_a_check_point(leg):
-    """0.6.64 (ADR-0037): up to 0.001 kWh per day and flow is rounding, like Total vs. LEG + Rest."""
+    """0.6.64 (ADR-0037), per quarter hour since 0.6.67 (ADR-0040): with one metering point per direction at
+    most 0.001 kWh."""
     db, runtime, tmp = leg
     _gappy_month(db, tmp)                                      # 03.12.: 0.001 kWh
     availability = billing.compute_billing_preview(db, runtime, FIRST, LAST).availability
     assert not any("weicht die Summe der E66" in i for i in availability.blocking_issues)
-    assert ("E31-Kontrolle: An 1 Tag(en) weicht die Summe der E66 um höchstens 0.001 kWh von E31 ab "
-            "(Verbrauch/LEG-Energie, Verbrauch/Restenergie; Rundung des Netzbetreibers, abgerechnet werden die "
+    assert ("E31-Kontrolle: An 1 Tag(en) weicht die Summe der E66 nur um Rundung von E31 ab, höchstens 0.001 kWh pro "
+            "Tag (Verbrauch/LEG-Energie, Verbrauch/Restenergie; Rundung des Netzbetreibers, abgerechnet werden die "
             "E66-Werte): 03.12. (0.001 kWh).") in availability.notes
     review = billing_review.build_review([], _soft(db, runtime), availability.notes)
     assert "e31_diff" not in [r.key for r in review.rows]

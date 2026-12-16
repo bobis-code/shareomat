@@ -15,19 +15,20 @@ Part of:
 Notes:
     * Read-only. Every statement comes from a function the rest of Shareomat
       already uses: the checklist (build_checklist), the monthly closing
-      (month_overview), the monthly delivery check (covering_documents) and
+      (month_overview), the grid operator's monthly dispatch (month_confirmed) and
       the completeness of "Summen & Auswertung" (period_sums). Nothing is computed a
       second way here, so the start page can never disagree with those pages.
     * State words only say what is true: "Noch nichts versendet" is not
       "nichts offen", "Daten bis 05.12." is not "vollständig".
     * Things outside the database (Swisseldex receiver, Emsomat channel,
       mailbox) are passed in by the web layer as plain values.
-    * The expected date of a monthly delivery is the 5th working day of the
-      following month (VSE SDAT-CH process 1.12, as in billing); holidays are
-      not counted, so the page calls it "ungefähr".
-    * After that date, with daily deliveries up to the month end, the monthly
-      delivery is no longer waited for: "Monatsdaten (fehlen)", the month is
-      computed and released with a reason (ADR-0034).
+    * The monthly dispatch (E31) confirms a month as plausibilised. The grid
+      operator sends it on the 3rd working day of the following month;
+      holidays are not counted, so the page calls it "ungefähr".
+    * After the 5th working day (latest date of VSE SDAT-CH process 1.12),
+      with daily deliveries up to the month end, it is no longer waited for:
+      "Monatsdaten (fehlen)", the month is computed and released with a
+      reason (ADR-0034, ADR-0040).
 """
 
 from __future__ import annotations
@@ -41,16 +42,16 @@ from zoneinfo import ZoneInfo
 from shareomat.database.auto_backup import get_auto_backup, last_run
 from shareomat.database.automation import STEPS as AUTOMATION_STEPS
 from shareomat.database.automation import get_automation, last_closed_month
-from shareomat.database.billing import _period_bounds
+from shareomat.database.billing import list_billing_runs, month_confirmed
 from shareomat.database.community import get_community
 from shareomat.database.contract_versions import list_contract_versions
-from shareomat.database.invoicing import month_overview, period_label
+from shareomat.database.invoicing import list_documents, month_overview, period_label
 from shareomat.database.memberships import list_memberships
 from shareomat.database.participant_checklist import CHECK, OPEN, WAITING, build_checklist
 from shareomat.database.participants import list_participants
 from shareomat.database.sdat_analysis import DayValuesNotReady, data_until, period_sums
-from shareomat.database.sdat_store import covering_documents
-from shareomat.leg_const import CONTRACT_STATUS_PUBLISHED
+from shareomat.leg_const import BILLING_STATUS_RELEASED, CONTRACT_STATUS_PUBLISHED
+from shareomat.models.invoicing import DOC_STATUS_CANCELLED
 
 _TZ = ZoneInfo("Europe/Zurich")
 _MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -62,7 +63,7 @@ _NAMES_SHOWN = 4
 
 # States of tasks, areas, steps and system lines; the template maps them to colour + symbol + word.
 ERROR, TODO, WAIT, OK, IDLE = "error", "todo", "wait", "ok", "idle"
-SKIP = "skip"               # a step that did not happen and is not waited for (monthly delivery missing, ADR-0034)
+SKIP = "skip"               # a step that did not happen and is not waited for (monthly dispatch missing, ADR-0034)
 RUN = "run"                 # Shareomat itself is working on the step (the day table is being built)
 
 
@@ -189,13 +190,13 @@ def _month_name(first: date) -> str:
     return f"{_MONTHS[first.month - 1]} {first.year}"
 
 
-def _fifth_working_day(first_of_month: date) -> date:
-    """Monday to Friday counted, holidays not (the page says "ungefähr")."""
+def _working_day(first_of_month: date, number: int) -> date:
+    """The `number`-th working day: Monday to Friday counted, holidays not (the page says "ungefähr")."""
     day, count = first_of_month, 0
     while True:
         if day.weekday() < 5:
             count += 1
-            if count == 5:
+            if count == number:
                 return day
         day += timedelta(days=1)
 
@@ -207,20 +208,16 @@ def _names(labels: list[str]) -> str:
     return text + (f" und {rest} weitere" if rest > 0 else "")
 
 
-def _monthly_delivery(db_path: Path, first: date, last: date) -> bool:
-    return bool(covering_documents(db_path, *_period_bounds(first, last)))
-
-
 def _monthly_missing(db_path: Path, month_first: date, today: date) -> bool:
-    """No monthly delivery although its date has passed and the daily deliveries reach the month end: the
-    month can be billed with them, released with a reason (ADR-0034). It is not waited for any longer."""
+    """No monthly dispatch although its latest date has passed and the daily deliveries reach the month end:
+    the month can be billed with them, released with a reason (ADR-0034). It is not waited for any longer."""
     until = data_until(db_path)
     return (until is not None and until >= _month_end(month_first)
-            and _fifth_working_day(_month_end(month_first) + timedelta(days=1)) < today)
+            and dispatch_latest(month_first) < today)
 
 
 def _daily_step(sums, processing: bool, month_settled: bool) -> Step:
-    """Tagesdaten: done only when no quarter hour is missing. Gaps are waited for until the monthly delivery
+    """Tagesdaten: done only when no quarter hour is missing. Gaps are waited for until the monthly dispatch
     came or is no longer expected (ADR-0034); then they are only named in the hint and need the release reason."""
     if processing:
         return Step("Tagesdaten", RUN)
@@ -362,7 +359,7 @@ def _closing(db_path: Path, today: date) -> tuple[Closing | None, Item | None, l
     if run is not None and run.period_start and run.period_end and (
             run.period_start >= last_month or not view["closed"]):
         first, last = run.period_start, run.period_end
-        monthly = _monthly_delivery(db_path, first.replace(day=1), _month_end(first.replace(day=1)))
+        monthly = month_confirmed(db_path, first)
         missing = not monthly and _monthly_missing(db_path, first.replace(day=1), today)
         steps = _run_steps(view, monthly, missing)
         label = view["label"]
@@ -375,7 +372,7 @@ def _closing(db_path: Path, today: date) -> tuple[Closing | None, Item | None, l
         processing = not released and sums is None
     else:
         first, last = last_month, _month_end(last_month)
-        monthly = _monthly_delivery(db_path, first, last)
+        monthly = month_confirmed(db_path, first)
         missing = not monthly and _monthly_missing(db_path, first, today)
         sums = _stored_sums(db_path, first, last)
         processing = sums is None
@@ -385,9 +382,7 @@ def _closing(db_path: Path, today: date) -> tuple[Closing | None, Item | None, l
         if steps[0].state in (WAIT, RUN):
             steps[1].state = IDLE
         label = _month_name(first)
-        next_action = Link("Abrechnung berechnen", "billing", "/new",
-                           f"?period_start={first.isoformat()}&period_end={last.isoformat()}") \
-            if monthly or missing else None
+        next_action = _compute_link(first) if monthly or missing else None
         closed = False
         released = False
         has_data = data_until(db_path) is not None if processing else sums.has_data
@@ -414,11 +409,14 @@ def _closing(db_path: Path, today: date) -> tuple[Closing | None, Item | None, l
     elif sums is not None and not released:
         gaps = _gap_ranges(sums)
         if gaps:
-            hint = (f"Für {', '.join(gaps)} fehlen Messdaten des Netzbetreibers. Die Abrechnung zeigt das als "
-                    "Prüfpunkt; freigeben lässt sie sich dann nur mit Begründung, diese Tage fallen für alle weg.")
+            hint = (f"Für {', '.join(gaps)} fehlen Messdaten des Netzbetreibers. "
+                    + ("Beim Netzbetreiber melden, es fehlen noch Einzelwerte (E66). " if monthly else "")
+                    + "Die Abrechnung zeigt das als Prüfpunkt; freigeben lässt sie sich dann nur mit Begründung, "
+                      "diese Tage fallen für alle weg.")
     if missing and not released:
-        missing_text = (f"Die Monatslieferung des Netzbetreibers für {_month_name(first.replace(day=1))} ist nicht "
-                        "gekommen. Abgerechnet wird mit den Tageslieferungen; freigeben nur mit Begründung.")
+        missing_text = (f"Der Monatsversand (E31) des Netzbetreibers für {_month_name(first.replace(day=1))} ist nicht "
+                        "gekommen, der Monat ist nicht als plausibilisiert bestätigt. Beim Netzbetreiber nachfragen. "
+                        "Abrechnen geht auch mit den Tageslieferungen, freigeben dann nur mit Begründung.")
         hint = f"{hint} {missing_text}" if hint else missing_text
     closing = Closing(label=label, steps=steps, state=state, status=status, hint=hint, next_action=next_action,
                       period=(first, last))
@@ -429,27 +427,80 @@ def _closing(db_path: Path, today: date) -> tuple[Closing | None, Item | None, l
     return closing, task, gaps
 
 
+def _compute_link(first: date) -> Link:
+    return Link("Abrechnung berechnen", "billing", "/new",
+                f"?period_start={first.isoformat()}&period_end={_month_end(first).isoformat()}")
+
+
+def _dispatch_item(month_first: date, today: date) -> Item:
+    """Waiting for the grid operator's monthly dispatch (E31) of a month; after its day: it is late."""
+    expected = dispatch_expected(month_first)
+    if expected < today:
+        text = f"Sollte seit dem {_short(expected)} da sein. Der Versand verzögert sich."
+        latest = dispatch_latest(month_first)
+        why = "Der Netzbetreiber hat den Monat noch nicht als plausibilisiert bestätigt. " + (
+            f"Kommt der Monatsversand (E31) bis {_short(latest)} nicht, beim Netzbetreiber nachfragen."
+            if today <= latest else "Bitte beim Netzbetreiber nachfragen.")
+    else:
+        text = f"Erwartet um den {_short(expected)}, den 3. Arbeitstag des Folgemonats."
+        why = f"Du musst nichts tun. Danach kann {_month_name(month_first)} abgerechnet werden."
+    return Item(WAIT, f"Monatsdaten {_month_name(month_first)}", text, why, meta="Netzbetreiber", icon="clock")
+
+
+def _other_months(db_path: Path, closing: Closing | None, today: date) -> tuple[list[Item], list[Item]]:
+    """(tasks, waiting) of months besides the closing one, so that none hides another (ADR-0040).
+
+    Invoices run for 30 days, the next month is confirmed earlier: while an older month waits for its
+    payments, the last calendar month can be computed or is waited for. And once the newer month is the
+    closing one, what is left to do for the released ones before it (overdue invoices, payouts) stays a task.
+    """
+    if closing is None or closing.period is None:
+        return [], []
+    tasks, waiting = [], []
+    closing_month = closing.period[0].replace(day=1)
+    last_month = last_closed_month(today)
+    until = data_until(db_path)
+    if closing_month < last_month and until is not None and until >= last_month:
+        if month_confirmed(db_path, last_month) or _monthly_missing(db_path, last_month, today):
+            tasks.append(Item(TODO, f"Abrechnung {_month_name(last_month)}: Abrechnung berechnen",
+                              f"Geht auch, solange {closing.label} noch nicht abgeschlossen ist.",
+                              link=_compute_link(last_month)))
+        else:
+            waiting.append(_dispatch_item(last_month, today))
+    documents: dict[int, list] = {}
+    for document in list_documents(db_path):
+        if document.status != DOC_STATUS_CANCELLED:
+            documents.setdefault(document.billing_run_id, []).append(document)
+    for run in reversed(list_billing_runs(db_path)):                      # oldest first
+        if run.status != BILLING_STATUS_RELEASED or run.period_start >= closing.period[0]:
+            continue
+        own = documents.get(run.id, [])
+        if own and all(d.sent_at and d.open_chf == 0 for d in own):       # settled: not worth a closer look
+            continue
+        view = month_overview(db_path, run_id=run.id, today=today)
+        if view["next"]:
+            action = view["next"]["action"]
+            tasks.append(Item(TODO, f"Abrechnung {view['label']}: {action['label']}", view["next"]["detail"],
+                              link=Link(action["label"], action["route"], action["suffix"], action["query"])))
+    return tasks, waiting
+
+
 def _closing_waiting(db_path: Path, closing: Closing | None, today: date) -> tuple[list[Item], list[DateItem]]:
-    """The grid operator's monthly delivery of the closing month and of the running month."""
+    """The grid operator's monthly dispatch of the closing month and of the running month."""
     waiting, dates = [], []
     if closing is not None and closing.period is not None and closing.steps[1].state not in ("done", SKIP):
         first = closing.period[0].replace(day=1)
-        expected = _fifth_working_day(_month_end(first) + timedelta(days=1))
-        late = expected < today
-        waiting.append(Item(WAIT, f"Monatsdaten {_month_name(first)}",
-                            ("Sollte inzwischen da sein (" if late else "Erwartet um den ") + _short(expected)
-                            + (")." if late else ", den 5. Arbeitstag des Folgemonats."),
-                            f"Du musst nichts tun. Danach kann {_month_name(first)} abgerechnet werden.",
-                            meta="Netzbetreiber", icon="clock"))
-        if not late:
+        waiting.append(_dispatch_item(first, today))
+        expected = dispatch_expected(first)
+        if expected >= today:
             dates.append(DateItem(expected, f"Monatsdaten {_MONTHS[first.month - 1]}", "erwartet, ungefähr"))
-    # Later months than the closing one: the last calendar month (its delivery may still be ahead while
+    # Later months than the closing one: the last calendar month (its dispatch may still be ahead while
     # an older month is being closed) and the running month.
     closing_month = closing.period[0].replace(day=1) if closing is not None and closing.period else None
     for month in (last_closed_month(today), today.replace(day=1)):
         if closing_month is not None and month <= closing_month:
             continue
-        expected = _fifth_working_day(_month_end(month) + timedelta(days=1))
+        expected = dispatch_expected(month)
         if expected >= today:
             dates.append(DateItem(expected, f"Monatsdaten {_MONTHS[month.month - 1]}", "erwartet, ungefähr"))
     return waiting, dates
@@ -588,9 +639,15 @@ def _system(db_path: Path, swisseldex: dict | None, emsomat_online: bool | None,
 # ── Public functions ────────────────────────────────────────────────────────
 
 
-def fifth_working_day(first_of_month: date) -> date:
-    """The day the grid operator's monthly delivery is expected (5th working day, holidays not counted)."""
-    return _fifth_working_day(first_of_month)
+def dispatch_expected(month_first: date) -> date:
+    """The day the monthly dispatch (E31) of a month is expected: 3rd working day of the following month
+    (set so by the grid operator, 16.12.2026; docs/sdat_leg_import.md 2.2)."""
+    return _working_day(_month_end(month_first) + timedelta(days=1), 3)
+
+
+def dispatch_latest(month_first: date) -> date:
+    """The latest day for plausibilised values: 5th working day of the following month (VSE SDAT-CH 1.12)."""
+    return _working_day(_month_end(month_first) + timedelta(days=1), 5)
 
 
 def build_start_overview(db_path: Path, *, today: date | None = None, swisseldex: dict | None = None,
@@ -607,11 +664,12 @@ def build_start_overview(db_path: Path, *, today: date | None = None, swisseldex
     joining, member_dates = _future_memberships(db_path, labels, today)
     closing, closing_task, gaps = _closing(db_path, today)
     delivery_waiting, delivery_dates = _closing_waiting(db_path, closing, today)
+    month_tasks, month_waiting = _other_months(db_path, closing, today)
     system, system_tasks = _system(db_path, swisseldex, emsomat_online, mail_ready)
     version = _version_in_force(versions, today)
 
-    all_tasks = system_tasks + ([closing_task] if closing_task else []) + tasks
-    all_waiting = delivery_waiting + waiting + joining
+    all_tasks = system_tasks + ([closing_task] if closing_task else []) + month_tasks + tasks
+    all_waiting = delivery_waiting + month_waiting + waiting + joining
     dates = sorted(delivery_dates + member_dates + _version_dates(versions, today), key=lambda d: d.day)
     dates = [d for d in dates if d.day >= today][:_DATES_SHOWN]
 

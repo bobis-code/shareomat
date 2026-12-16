@@ -406,15 +406,14 @@ def official_consumption_readings(db_path: Path, start: datetime, end: datetime)
     return readings
 
 
-def covering_documents(db_path: Path, start: datetime, end: datetime, *, document_type: str = "E66") -> dict[str, str]:
+def covering_documents(db_path: Path, start: datetime, end: datetime, *, document_type: str) -> dict[str, str]:
     """Imported deliveries of this LEG whose report period covers all of [start, end): SHA-256 -> file name.
 
-    Used to tell the grid operator's monthly delivery from its daily ones,
-    which carry no quality code (O6 in docs/sdat_leg_import.md) and each
-    cover only the last 5 days.
-    Assumption / needs verification with the first real EBL monthly delivery
-    (around the 5th working day of December 2026): its ReportPeriod covers the
-    whole month.
+    With document_type "E31" and a calendar month: the grid operator's monthly
+    dispatch, which confirms the month as plausibilised (docs/sdat_leg_import.md
+    2.2). Daily deliveries carry no quality code, so nothing else tells. A
+    dispatch cancelled later is still listed; its values are gone, which the
+    E31 check of the billing reports.
     """
     community_id = established_community_id(db_path)
     if not community_id:

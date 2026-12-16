@@ -143,7 +143,7 @@ def test_each_step_works_alone(db_path, runtime, hooks, box, step):  # noqa: F81
 
 def test_a_complete_month_gives_exactly_one_draft_never_a_release(db_path, runtime, hooks):  # noqa: F811
     _on(db_path, runtime, billing_=True)
-    assert "wartet auf die Monatslieferung" in _run(db_path, runtime, hooks)["billing"].messages[0]
+    assert "wartet auf den Monatsversand (E31)" in _run(db_path, runtime, hooks)["billing"].messages[0]
     _write_month(db_path, _SIMPLE)
     for _ in range(3):
         _run(db_path, runtime, hooks)

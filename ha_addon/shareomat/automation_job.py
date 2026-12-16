@@ -10,8 +10,8 @@ Part of:
     Shareomat — Swiss LEG/ZEV Settlement Engine
 
 Notes:
-    * Every step works for itself: it only looks at what is there (complete
-      monthly delivery, released billing, created documents). Releasing a
+    * Every step works for itself: it only looks at what is there (confirmed
+      and complete month, released billing, created documents). Releasing a
       billing stays with a human.
     * Nothing here computes, issues or sends by its own rules. It calls the
       same functions as the pages and adds reasons not to.
@@ -48,6 +48,7 @@ from shareomat.database.automation import (
     get_automation,
     last_closed_month,
 )
+from shareomat.database.billing_review import OPERATOR_KINDS, kind_of, kind_title
 from shareomat.database.community import get_community_key, list_legs
 from shareomat.database.config_builder import IncompleteConfigError
 from shareomat.database.sqlite import connect
@@ -160,21 +161,30 @@ def _in_scope(run, settings: AutomationSettings) -> bool:
 # ── step 1: the draft ──
 
 
+def _preview_problem(preview) -> str:
+    """Why a computed month can't be drafted by itself, or "": something blocks, or the grid operator's values
+    are missing or contradict its E31. Those need an answer of the grid operator, or a person's reason."""
+    availability = preview.availability
+    if availability.hard_issues:
+        return (f"{len(availability.hard_issues)} Prüfpunkt(e), die eine Freigabe verhindern: "
+                + " ".join(availability.hard_issues[:3]))
+    kinds = {kind_of(message) for message in availability.blocking_issues} & OPERATOR_KINDS
+    if kinds:
+        titles = ", ".join(sorted(kind_title(kind) for kind in kinds))
+        return (f"Der Monatsversand ist da, aber die Einzelwerte (E66) passen noch nicht dazu: {titles}. Bitte beim "
+                "Netzbetreiber melden. Von Hand lässt sich der Monat mit Begründung abrechnen.")
+    return ""
+
+
 def _month_problem(db_path: Path, runtime, first: date) -> str:
     """Why the month can't be drafted yet, or "". Reads and computes, changes nothing."""
-    from shareomat.database.sdat_store import covering_documents
-
-    last = _month_end(first)
-    if not covering_documents(db_path, *billing._period_bounds(first, last)):
-        return "wartet auf die Monatslieferung des Netzbetreibers."
+    if not billing.month_confirmed(db_path, first):
+        return "wartet auf den Monatsversand (E31) des Netzbetreibers."
     try:
-        preview = billing.compute_billing_preview(db_path, runtime, first, last)
+        preview = billing.compute_billing_preview(db_path, runtime, first, _month_end(first))
     except (IncompleteConfigError, billing.BillingWorkflowError) as exc:
         return f"lässt sich nicht berechnen: {exc}"
-    hard = preview.availability.hard_issues
-    if hard:
-        return f"{len(hard)} Prüfpunkt(e), die eine Freigabe verhindern: " + " ".join(hard[:3])
-    return ""
+    return _preview_problem(preview)
 
 
 def _step_billing(db_path: Path, runtime, settings: AutomationSettings, hooks: Hooks, now: datetime, *,
@@ -199,7 +209,7 @@ def _step_billing(db_path: Path, runtime, settings: AutomationSettings, hooks: H
             result.did(f"{_month_name(first)}: würde einen Entwurf anlegen.")
             continue
         preview = billing.compute_billing_preview(db_path, runtime, first, last)
-        if preview.availability.hard_issues:
+        if _preview_problem(preview):
             result.wait(f"{_month_name(first)}: Daten haben sich gerade geändert.")
             continue
         try:

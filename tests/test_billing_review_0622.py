@@ -61,52 +61,40 @@ def test_amounts_are_exact_decimal_products(leg):
     assert line.charge_chf == Decimal("3.20")
 
 
-# ── official data: monthly delivery and completeness ──
+# ── official data: monthly dispatch (E31) and completeness ──
 
 
 def test_daily_deliveries_alone_are_billed_only_with_a_reason(leg):
-    """ADR-0034 (operator, 13.12.2026): no monthly delivery came; the daily values are billed, confirmed with a
-    written reason. Until 0.6.60 this was a hard issue."""
+    """ADR-0034 (operator, 13.12.2026): without the monthly dispatch the daily values are billed, confirmed with a
+    written reason. Until 0.6.60 this was a hard issue; since 0.6.67 the dispatch is the E31 (ADR-0040)."""
     db, runtime, tmp = leg
     daily = _official_day(report_start=DAY_START, report_end=DAY_START + timedelta(days=1))
     _import(db, tmp, "daily.xml", daily)
     preview = _preview(db, runtime)
-    assert not any("Monatslieferung" in i for i in preview.availability.hard_issues)
-    assert _issues(preview, "keine Monatslieferung") and _issues(preview, "Freigabe nur mit Begründung")
+    assert preview.availability.hard_issues == []
+    [point] = preview.availability.blocking_issues                 # one cause, one point
+    assert "Für 12.2026 liegt kein Monatsversand (E31)" in point and "Freigabe nur mit Begründung" in point
     assert {i.participant_id: i.local_received_kwh for i in preview.line_items}["test-load"] == Decimal("144.0000")
     draft = billing.save_draft(db, preview)
     with pytest.raises(billing.BillingWorkflowError, match="Begründung"):
         billing.release_billing_run(db, draft.id, runtime=runtime)
-    released = billing.release_billing_run(db, draft.id, override_reason="Keine Monatslieferung, EBL angefragt",
+    released = billing.release_billing_run(db, draft.id, override_reason="Kein Monatsversand, Netzbetreiber angefragt",
                                            runtime=runtime)
     assert released.status == "released"
 
 
-def test_value_only_in_a_daily_delivery_blocks(leg):
+def test_a_correction_for_one_metering_point_over_the_whole_month_does_not_block(leg):
+    """Until 0.6.66 an E66 covering the month counted as the monthly delivery, and every metering point it does
+    not contain was a hard issue. The grid operator corrects with exactly such files (ADR-0040)."""
     db, runtime, tmp = leg
-    monthly = _official_day(document_id="M1")
-    monthly.series = [s for s in monthly.series if s.point == CONSUMER]          # producer missing in the month
-    _import(db, tmp, "month.xml", monthly)
     _import(db, tmp, "daily.xml", _official_day(document_id="D1", report_start=DAY_START,
-                                                report_end=DAY_START + timedelta(days=1),
-                                                created=datetime(2026, 12, 8, tzinfo=timezone.utc)))
-    hard = _preview(db, runtime).availability.hard_issues
-    assert any(PRODUCER in i and "nur aus Tageslieferungen" in i for i in hard)
-    assert not any(CONSUMER in i and "nur aus Tageslieferungen" in i for i in hard)
-
-
-def test_later_daily_value_differing_from_the_month_needs_a_reason(leg):
-    db, runtime, tmp = leg
-    _import(db, tmp, "month.xml", _official_day(document_id="M1"))
-    later = _with_consumer(_official_day(document_id="D9", report_start=DAY_START,
-                                         report_end=DAY_START + timedelta(days=1),
-                                         created=datetime(2026, 12, 9, tzinfo=timezone.utc)), "local", {3: "1.400"})
-    _with_consumer(later, "residual", {3: "0.600"})
-    _import(db, tmp, "daily.xml", later)
-    preview = _preview(db, runtime)
-    soft = [i for i in preview.availability.blocking_issues if i not in preview.availability.hard_issues]
-    assert any("weicht ab" in i or "abweicht" in i for i in soft)
-    assert not any("Monatslieferung" in i for i in preview.availability.hard_issues)
+                                                report_end=DAY_START + timedelta(days=1)))
+    correction = _official_day(document_id="K1", created=datetime(2026, 12, 8, tzinfo=timezone.utc))
+    correction.series = [s for s in correction.series if s.point == CONSUMER]
+    _import(db, tmp, "correction.xml", correction)
+    availability = _preview(db, runtime).availability
+    assert availability.hard_issues == []
+    assert len(availability.blocking_issues) == 1 and "kein Monatsversand (E31)" in availability.blocking_issues[0]
 
 
 def test_missing_quarter_hours_are_left_out_and_need_a_reason(leg):

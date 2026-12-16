@@ -65,6 +65,7 @@ from shareomat.core.pipeline.leg_billing import compute_billing
 from shareomat.core.pipeline.official_allocation import OfficialSplit, official_match_results
 from shareomat.database.audit import record_event
 from shareomat.database.billing_eligibility import EligibilityResolver
+from shareomat.database.billing_review import KIND_DOWNGRADE, KIND_E31_DIFF, kind_of
 from shareomat.database.memberships import memberships_needing_review
 from shareomat.database.config_builder import IncompleteConfigError, build_leg_config
 from shareomat.database.community import ensure_community_row_id
@@ -343,7 +344,6 @@ def _accumulate_meters(match_results, owners: dict[str, str], per_meter: dict, p
 
 def _collect_official_for_period(
     db_path: Path, period_start: date, period_end: date, *, decoded: dict | None = None,
-    effective_out: dict | None = None,
 ) -> tuple[list[IntervalReading], list[BillingSourceFile], list[str], list[str], dict]:
     """Official SDAT data source (ADR-0008): measured totals plus the grid operator's split.
 
@@ -352,16 +352,11 @@ def _collect_official_for_period(
     readings; the split replaces the internal allocation. A quarter hour is
     only used when total, LEG and residual energy are all present - a missing
     part is never assumed to be 0.
-
-    `effective_out` receives the effective E66 values of the period, so the monthly-delivery check
-    does not read the same month again (P12).
     """
     from shareomat.database.sdat_store import load_official_values
 
     start_dt, end_dt = _period_bounds(period_start, period_end)
     data = load_official_values(db_path, start_dt, end_dt, document_type="E66", decoded=decoded)
-    if effective_out is not None:
-        effective_out.update(data.values)
     hard: list[str] = []
     soft: list[str] = []
     if not data.community_id:
@@ -425,7 +420,7 @@ def _collect_official_for_period(
         soft.append(f"{estimated} Viertelstunde(n) enthalten Ersatzwerte des Netzbetreibers (Qualität 56).")
     if data.downgrades:
         soft.append(f"{data.downgrades} vorläufige Werte kamen nach bereits plausibilisierten an und wurden nicht übernommen.")
-    e31_points, e31_notes = _e31_crosscheck(db_path, start_dt, end_dt, data, decoded)
+    e31_points, e31_notes = _e31_crosscheck(db_path, period_start, period_end, data, decoded)
     soft.extend(e31_points)
     notes.extend(e31_notes)
 
@@ -433,34 +428,49 @@ def _collect_official_for_period(
     return readings, sources, hard, soft, splits, notes
 
 
-def _e31_crosscheck(db_path: Path, start_dt: datetime, end_dt: datetime, e66,
+def _e31_crosscheck(db_path: Path, period_start: date, period_end: date, e66,
                     decoded: dict | None = None) -> tuple[list[str], list[str]]:
-    """E31 aggregates against the sum of all E66 series of the LEG (§25): (check points, notes). Never hard.
+    """The grid operator's monthly dispatch E31 against the sum of all E66 series: (check points, notes). Never hard.
 
-    Compared per local day (operator, 13.12.2026: monthly sums did not say what differs): days with E31 but
-    without any E66 value (their LEG energy is not billed), days with E66 but without E31 (no check possible)
-    and days with both whose sums differ. A day whose sums differ by at most 0.001 kWh (the SDAT resolution)
-    in every flow is rounding of the grid operator: a note, like Total vs. LEG + Rest (ADR-0037). More stays
-    a check point.
+    The E31 of the whole calendar month confirms that month as plausibilised (grid operator, 16.12.2026;
+    docs/sdat_leg_import.md 2.2, ADR-0040). A month without it needs a reason, said once: its days are not
+    reported again as lacking E31 sums. For a confirmed month, per local day: days with E31 but without any
+    E66 value (their LEG energy is not billed), days with E66 but without E31 values, and days whose sums
+    differ by more than rounding.
+
+    Rounding is judged per quarter hour: every value is rounded to 0.001 kWh on its own, so n summed values
+    differ from the sum of the E31 by at most half a digit per value. Within that it is a note.
     """
     from shareomat.database.sdat_store import load_official_values
 
-    e31 = load_official_values(db_path, start_dt, end_dt, document_type="E31", decoded=decoded)
-    if not e31.values:
-        return ["Keine E31-Summen des Netzbetreibers für den Zeitraum vorhanden (Kontrolle nicht möglich)."], []
-    sums66 = _daily_sums(e66.values)
-    sums31 = _daily_sums(e31.values)
-    days66 = {day for day, _, _ in sums66}
-    days31 = {day for day, _, _ in sums31}
+    sums66 = _slot_sums(e66.values)
+    e31 = load_official_values(db_path, *_period_bounds(period_start, period_end), document_type="E31", decoded=decoded)
+    sums31 = _slot_sums(e31.values)
+    day_of = {slot: _local_day(slot) for slot in {key[2] for key in sums66} | {key[2] for key in sums31}}
+    days66 = {day_of[slot] for _, _, slot in sums66}
+    days31 = {day_of[slot] for _, _, slot in sums31}
     labels = {"consumption": "Verbrauch", "production": "Einspeisung", "total": "Total", "local": "LEG-Energie",
               "residual": "Restenergie"}
     issues = []
 
+    unconfirmed: set[date] = set()                  # days of a month without its E31
+    for first, last in _month_parts(period_start, period_end):
+        month_days = {day for day in days66 if first <= day <= last}
+        if not month_days or month_confirmed(db_path, first):
+            continue
+        unconfirmed |= month_days
+        issues.append(
+            f"Datenquelle SDAT: Für {first.strftime('%m.%Y')} liegt kein Monatsversand (E31) des Netzbetreibers vor. "
+            "Damit ist der Monat nicht als plausibilisiert bestätigt, und die Summen lassen sich nicht kontrollieren. "
+            "Abgerechnet wird mit dem neuesten Stand der Tageslieferungen. Freigabe nur mit Begründung. Kommen "
+            "später andere Werte, meldet Shareomat das."
+        )
+
     without_e66 = days31 - days66
     if without_e66:
         local: dict[str, Decimal] = {}
-        for (day, direction, energy_type), value in sums31.items():
-            if day in without_e66 and energy_type == "local":
+        for (direction, energy_type, slot), (value, _) in sums31.items():
+            if day_of[slot] in without_e66 and energy_type == "local":
                 local[direction] = local.get(direction, Decimal(0)) + value
         if any(local.values()):
             shown = ", ".join(f"{labels[direction]} {value} kWh" for direction, value in sorted(local.items()))
@@ -470,49 +480,58 @@ def _e31_crosscheck(db_path: Path, start_dt: datetime, end_dt: datetime, e66,
             issues.append(f"E31-Kontrolle: Für {_day_ranges(without_e66)} fehlen die E66-Werte; laut E31 gab es "
                           "dort keine LEG-Energie.")
 
-    without_e31 = days66 - days31
-    if without_e31:
+    without_e31 = days66 - days31 - unconfirmed
+    if without_e31 and not days31:
+        issues.append("Keine E31-Summen des Netzbetreibers für den Zeitraum vorhanden (Kontrolle nicht möglich).")
+    elif without_e31:
         issues.append(f"E31-Kontrolle: Für {_day_ranges(without_e31)} fehlen die E31-Summen (Kontrolle dort nicht "
                       "möglich).")
 
-    largest: dict[date, Decimal] = {}
-    flows_of: dict[date, set[tuple[str, str]]] = {}
+    # Per day and flow the differences of its quarter hours added up, so that two of opposite sign never hide
+    # each other. One quarter hour beyond rounding makes the whole day a check point.
+    nothing = (Decimal(0), 0)
+    differences: dict[date, dict[tuple[str, str], Decimal]] = {}
+    beyond_rounding: set[date] = set()
     for key in set(sums66) | set(sums31):
-        day, direction, energy_type = key
+        direction, energy_type, slot = key
+        day = day_of[slot]
         if day not in days66 or day not in days31:
             continue
-        difference = abs(sums66.get(key, Decimal(0)) - sums31.get(key, Decimal(0)))
-        if difference:
-            largest[day] = max(largest.get(day, Decimal(0)), difference)
-            flows_of.setdefault(day, set()).add((direction, energy_type))
-    rounding = {day: value for day, value in largest.items() if value <= _SDAT_RESOLUTION_KWH}
-    differing = {day: value for day, value in largest.items() if value > _SDAT_RESOLUTION_KWH}
+        (value66, count66), (value31, count31) = sums66.get(key, nothing), sums31.get(key, nothing)
+        difference = abs(value66 - value31)
+        if not difference:
+            continue
+        flows = differences.setdefault(day, {})
+        flows[(direction, energy_type)] = flows.get((direction, energy_type), Decimal(0)) + difference
+        if difference > _SDAT_RESOLUTION_KWH / 2 * (count66 + count31):
+            beyond_rounding.add(day)
     notes = []
-    for days, kind in ((differing, "points"), (rounding, "notes")):
+    for is_point in (True, False):
+        days = {day: flows for day, flows in differences.items() if (day in beyond_rounding) == is_point}
         if not days:
             continue
-        ordered = sorted(days.items())
-        shown = ", ".join(f"{_day_ranges([day])} ({value} kWh)" for day, value in ordered[:10])
-        if len(ordered) > 10:
-            shown += f" und {len(ordered) - 10} weitere Tage"
-        flows = set().union(*(flows_of[day] for day in days))
-        flow_names = ", ".join(f"{labels[d]}/{labels[e]}" for d, e in sorted(flows))
-        if kind == "points":
-            issues.append(f"E31-Kontrolle: An {len(ordered)} Tag(en) mit E66-Werten weicht die Summe der E66 von E31 "
-                          f"ab, grösste Abweichung {max(days.values())} kWh ({flow_names}): {shown}.")
+        largest = sorted((day, max(flows.values())) for day, flows in days.items())
+        shown = ", ".join(f"{_day_ranges([day])} ({value} kWh)" for day, value in largest[:10])
+        if len(largest) > 10:
+            shown += f" und {len(largest) - 10} weitere Tage"
+        flow_names = ", ".join(f"{labels[d]}/{labels[e]}" for d, e in sorted(set().union(*days.values())))
+        maximum = max(value for _, value in largest)
+        if is_point:
+            issues.append(f"E31-Kontrolle: An {len(largest)} Tag(en) mit E66-Werten weicht die Summe der E66 von E31 "
+                          f"ab, grösste Abweichung {maximum} kWh ({flow_names}): {shown}.")
         else:
-            notes.append(f"E31-Kontrolle: An {len(ordered)} Tag(en) weicht die Summe der E66 um höchstens 0.001 kWh "
-                         f"von E31 ab ({flow_names}; Rundung des Netzbetreibers, abgerechnet werden die E66-Werte): "
-                         f"{shown}.")
+            notes.append(f"E31-Kontrolle: An {len(largest)} Tag(en) weicht die Summe der E66 nur um Rundung von E31 "
+                         f"ab, höchstens {maximum} kWh pro Tag ({flow_names}; Rundung des Netzbetreibers, abgerechnet "
+                         f"werden die E66-Werte): {shown}.")
     return issues, notes
 
 
-def _daily_sums(values: dict) -> dict[tuple[date, str, str], Decimal]:
-    """Official values summed per (local day, direction, energy type), over all metering points or grid areas."""
-    sums: dict[tuple[date, str, str], Decimal] = {}
+def _slot_sums(values: dict) -> dict[tuple[str, str, datetime], tuple[Decimal, int]]:
+    """(sum, number of values) per (direction, energy type, quarter hour), over all metering points or grid areas."""
+    sums: dict[tuple[str, str, datetime], tuple[Decimal, int]] = {}
     for (_, direction, energy_type, slot), official in values.items():
-        key = (_local_day(slot), direction, energy_type)
-        sums[key] = sums.get(key, Decimal(0)) + official.value
+        value, count = sums.get((direction, energy_type, slot), (Decimal(0), 0))
+        sums[(direction, energy_type, slot)] = (value + official.value, count + 1)
     return sums
 
 
@@ -554,9 +573,8 @@ def compute_billing_preview(
     # hard: never releasable (wrong or missing basis); soft: releasable only with a written reason.
     # Every stored series is decoded once for the whole computation (concept 12.6: read once).
     decoded: dict = {}
-    effective_e66: dict = {}
     readings, sources, hard, soft, splits, notes = _collect_official_for_period(
-        db_path, period_start, period_end, decoded=decoded, effective_out=effective_e66,
+        db_path, period_start, period_end, decoded=decoded,
     )
     resolver = EligibilityResolver(db_path)
     if resolver.contract_mode:
@@ -758,10 +776,6 @@ def compute_billing_preview(
     # Energy clearing: every LEG kWh received was supplied by someone in the same quarter hour.
     received_total = sum(acc["local_received"] for acc in totals.values())
     supplied_total = sum(acc["local_supplied"] for acc in totals.values())
-    basis_hard, basis_soft = _official_monthly_basis(db_path, period_start, period_end, billable, decoded,
-                                                     effective_e66=effective_e66)
-    hard.extend(basis_hard)
-    soft.extend(basis_soft)
     hard.extend(_official_energy_outside_billing(readings, billable, splits))
     clearing_hard, clearing_notes = _official_clearing(billed, splits)
     hard.extend(clearing_hard)
@@ -926,87 +940,19 @@ def _official_clearing(billable, splits) -> tuple[list[str], list[str]]:
     return hard, notes
 
 
+def _month_end(first: date) -> date:
+    return date(first.year + first.month // 12, first.month % 12 + 1, 1) - timedelta(days=1)
+
+
 def _month_parts(period_start: date, period_end: date) -> list[tuple[date, date]]:
     """The period cut at month ends: [(first day, last day), ...] (local days)."""
     parts = []
     day = period_start
     while day <= period_end:
-        month_end = date(day.year + (day.month == 12), day.month % 12 + 1, 1) - timedelta(days=1)
-        last = min(month_end, period_end)
+        last = min(_month_end(day), period_end)
         parts.append((day, last))
         day = last + timedelta(days=1)
     return parts
-
-
-def _official_monthly_basis(db_path: Path, period_start: date, period_end: date, billable,
-                            decoded: dict | None = None,
-                            effective_e66: dict | None = None) -> tuple[list[str], list[str]]:
-    """(hard, soft): bill official data only from the grid operator's monthly delivery.
-
-    The grid operator sends non-plausibilised values daily (information only)
-    and the plausibilised month by the 5th working day (VSE SDAT-CH process
-    1.12). EBL's daily deliveries carry no quality code (O6), so the month is
-    recognised by a delivery whose report period covers the whole calendar
-    month (sdat_store.covering_documents - assumption until the first real
-    monthly delivery). Soft (release with a written reason, ADR-0034): no such
-    delivery - then the newest daily values are billed. Hard: a monthly
-    delivery exists but a billed value is only in daily deliveries. Soft: a
-    later daily delivery differs from the monthly value (the newer value would
-    be billed - clarify with the grid operator).
-    """
-    from shareomat.database.sdat_store import covering_documents, load_official_values
-
-    direction_of = {"import": "consumption", "export": "production"}
-    wanted = {(r.meter_id.strip().upper(), direction_of[r.direction], r.slot_start) for r in billable}
-    hard: list[str] = []
-    soft: list[str] = []
-    for first, last in _month_parts(period_start, period_end):
-        start_dt, end_dt = _period_bounds(first, last)
-        if not any(start_dt <= slot < end_dt for _, _, slot in wanted):
-            continue
-        span = f"{first.strftime('%d.%m.')}–{last.strftime('%d.%m.%Y')}"
-        # The delivery must cover the whole calendar month - a daily one (5 days) never does,
-        # even when the billing period itself is only a few days long.
-        month_last = date(first.year + (first.month == 12), first.month % 12 + 1, 1) - timedelta(days=1)
-        covering = covering_documents(db_path, *_period_bounds(first.replace(day=1), month_last))
-        if not covering:
-            # Operator, 13.12.2026: EBL sent no monthly E66 for November 2026 and did not answer; bill with the
-            # daily deliveries, confirmed with a written reason (ADR-0034). Until 0.6.60 a hard issue.
-            soft.append(
-                f"Datenquelle SDAT: Für {first.strftime('%m.%Y')} liegt keine Monatslieferung des "
-                "Netzbetreibers vor (eine Lieferung für den ganzen Monat, um den 5. Arbeitstag des Folgemonats). "
-                "Abgerechnet wird mit dem neuesten Stand der Tageslieferungen; diese sind nach VSE nicht "
-                "plausibilisiert. Freigabe nur mit Begründung. Kommen später andere Werte, meldet Shareomat das."
-            )
-            continue
-        if effective_e66 is not None:
-            # The values of the whole period, already read by the billing: the rule works per
-            # (point, direction, type, quarter hour), so this part is exactly their subset.
-            effective = {key: value for key, value in effective_e66.items() if start_dt <= key[3] < end_dt}
-        else:
-            effective = load_official_values(db_path, start_dt, end_dt, decoded=decoded).values
-        # Only billed values that do not come from the monthly delivery need comparing with it; when
-        # there are none (the normal case) the monthly delivery is not read a second time (P12).
-        from_daily = [(key, value) for key, value in effective.items()
-                      if value.sha256 not in covering and (key[0].strip().upper(), key[1], key[3]) in wanted]
-        monthly = (load_official_values(db_path, start_dt, end_dt, documents=covering, decoded=decoded).values
-                   if from_daily else {})
-        only_daily: dict[str, int] = {}
-        differing = 0
-        for key, value in from_daily:
-            point = key[0]
-            base = monthly.get(key)
-            if base is None:
-                only_daily[point] = only_daily.get(point, 0) + 1
-            elif base.value != value.value:
-                differing += 1
-        for point, count in sorted(only_daily.items()):
-            hard.append(f"Messpunkt {point}: {count} Wert(e) in {span} nur aus Tageslieferungen, nicht in der "
-                        "Monatslieferung des Netzbetreibers.")
-        if differing:
-            soft.append(f"{differing} Wert(e) in {span} aus einer Tageslieferung, die nach der Monatslieferung kam "
-                        "und von ihr abweicht. Abgerechnet würde der neuere Wert; beim Netzbetreiber klären.")
-    return hard, soft
 
 
 def _official_energy_outside_billing(readings, billable, splits) -> list[str]:
@@ -1030,18 +976,66 @@ def _official_energy_outside_billing(readings, billable, splits) -> list[str]:
     ]
 
 
-def _differs_from_released(db_path: Path, run: BillingRun, current: BillingPreview) -> bool:
-    """Whether a recomputation no longer gives what the run released.
+def _same_values(db_path: Path, run: BillingRun, current: BillingPreview) -> bool:
+    """Whether a recomputation gives the same quantities, prices and amounts as the stored run (ADR-0040).
 
-    Runs computed with schema 19 compare the full fingerprint. Runs taken over
-    from schema 18 (fingerprint version 1, other meter lists and no per-meter
-    values) compare what each participant was billed and the source files.
+    Which files the values came from does not count: the grid operator sends the last days again every day,
+    also after the E31, with the same values.
     """
-    if run.fingerprint_version == FINGERPRINT_VERSION:
-        return _result_fingerprint(current) != run.result_fingerprint
     stored = get_billing_run(db_path, run.id)
-    return (_line_values(stored.line_items) != _line_values(current.line_items)
-            or sorted(s.sha256 for s in stored.sources) != sorted(s.sha256 for s in current.availability.sources))
+
+    def prices(sections: list[RunPrice]) -> list[tuple]:
+        return [(p.contract_version_id, p.valid_from, p.valid_until) for p in sections]
+
+    def days(meter_days: list[MeterDay]) -> list[MeterDay]:
+        return sorted(meter_days, key=lambda d: (d.meter_id, d.day))
+
+    return (_line_values(stored.line_items) == _line_values(current.line_items)
+            and prices(stored.run.prices) == prices(current.prices)
+            and (stored.run.money is None or stored.run.money == current.money)
+            and days(list_meter_days(db_path, run.id)) == days(current.meter_days))
+
+
+def _new_findings(run: BillingRun, current: BillingPreview) -> list[str]:
+    """Check points of a recomputation that were not known when the run was released.
+
+    Compared by cause, not by wording: a text may change with an update. Not new: one that is gone, and
+    provisional values that were not taken over. A contradiction between E31 and E66 is compared by its days.
+    """
+    known = {kind_of(message) for message in run.quality_issues}
+    found = []
+    for message in current.availability.blocking_issues:
+        kind = kind_of(message)
+        if message in run.quality_issues or kind == KIND_DOWNGRADE:
+            continue
+        if not kind or kind == KIND_E31_DIFF or kind not in known:      # "": blocking or unknown, always new
+            found.append(message)
+    return found
+
+
+def _differs_from_released(db_path: Path, run: BillingRun, current: BillingPreview) -> bool:
+    """Whether a recomputation no longer gives what the run released: other values or a new check point.
+
+    Runs taken over from schema 18 (fingerprint version 1) have no values per meter and day; they compare
+    what each participant was billed.
+    """
+    if run.fingerprint_version != FINGERPRINT_VERSION:
+        return _line_values(get_billing_run(db_path, run.id).line_items) != _line_values(current.line_items)
+    if _result_fingerprint(current) == run.result_fingerprint:
+        return False
+    return not _same_values(db_path, run, current) or bool(_new_findings(run, current))
+
+
+def _draft_outdated(db_path: Path, draft: BillingRun, current: BillingPreview) -> bool:
+    """Whether a draft must be computed again before its release: other values or other check points.
+
+    Only the source files may differ (ADR-0040). The check points must be exactly those the operator saw
+    and gave reasons for; one that is gone would otherwise be released with a reason nobody needs.
+    """
+    if _result_fingerprint(current) == draft.result_fingerprint:
+        return False
+    return (sorted(draft.quality_issues) != sorted(current.availability.blocking_issues)
+            or not _same_values(db_path, draft, current))
 
 
 def _notice_label(run: BillingRun) -> str:
@@ -1063,6 +1057,18 @@ def participant_correction_notice(run: BillingRun) -> str:
 def correction_notices(run: BillingRun) -> tuple[str, str]:
     """Both notices of a run; cancelling the run removes them, nothing is left to check (0.6.66)."""
     return new_data_correction_notice(run), participant_correction_notice(run)
+
+
+def month_confirmed(db_path: Path, day: date) -> bool:
+    """Whether the grid operator's monthly dispatch (E31) for the whole calendar month of `day` is there.
+
+    With it the month counts as plausibilised (grid operator, 16.12.2026; ADR-0040). Whether the E66 are
+    complete and add up to it is checked by the billing itself.
+    """
+    from shareomat.database.sdat_store import covering_documents
+
+    first = day.replace(day=1)
+    return bool(covering_documents(db_path, *_period_bounds(first, _month_end(first)), document_type="E31"))
 
 
 def released_runs_needing_review(db_path: Path, runtime: RuntimeConfig, start: datetime, end: datetime) -> list[BillingRun]:
@@ -1400,8 +1406,8 @@ def release_billing_run(
     values, missing grid-operator confirmations) need a written reason,
     stored on the run and in the audit log. A run that shares a day with
     another released run of the LEG is always refused (ADR-0030). With `runtime`, the period is
-    recomputed first and the release refused if anything changed since the
-    draft was saved.
+    recomputed first and the release refused if values or check points changed
+    since the draft was saved (_draft_outdated).
 
     Guard against changes during that recomputation (ADR-0012 pt. 7, B18):
     two revision counters, communities.data_revision (raised by triggers on
@@ -1434,7 +1440,7 @@ def release_billing_run(
                         "Die Berechnungsgrundlage ist nicht mehr vollständig — bitte Einrichtung prüfen und neu "
                         "berechnen."
                     ) from exc
-                if _result_fingerprint(current) != draft.result_fingerprint:
+                if _draft_outdated(db_path, draft, current):
                     raise BillingWorkflowError(
                         "Seit dem Speichern des Entwurfs haben sich Messdaten, Mitgliedschaften oder Tarife geändert — "
                         "bitte den Zeitraum neu berechnen und als neuen Entwurf speichern."

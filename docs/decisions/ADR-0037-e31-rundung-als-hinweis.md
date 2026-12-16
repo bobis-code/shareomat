@@ -2,7 +2,8 @@
 
 ## Status
 
-Angenommen (13.12.2026, Entscheid des Betreibers). Gebaut in 0.6.64.
+Angenommen (13.12.2026, Entscheid des Betreibers). Gebaut in 0.6.64. Punkt 1 ersetzt durch ADR-0040 (0.6.67):
+geprüft wird je Viertelstunde statt pro Tag.
 
 Verhältnis zu anderen ADRs:
 
