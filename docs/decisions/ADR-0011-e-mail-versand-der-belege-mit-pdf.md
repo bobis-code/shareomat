@@ -2,8 +2,7 @@
 
 ## Status
 
-Vorgeschlagen (23.11.2026). Gebaut, aber erst nach dem Test am echten Add-on (Test-E-Mail,
-Muster-PDF scannen) im Einsatz.
+Angenommen (22.12.2026, nach dem Test am echten Add-on). Vorgeschlagen am 23.11.2026.
 
 Stand am echten Add-on:
 
@@ -11,8 +10,11 @@ Stand am echten Add-on:
 * 05.12.2026 (0.6.58): erste echte Vertragsmitteilung (neue Vertragsversion) per E-Mail an
   einen Teilnehmer versendet. Die eingegangene E-Mail hat der Benutzer durchgesehen, die erste
   Durchsicht ist in Ordnung. Den nächsten Versand prüft er nochmals.
-* Offen: QR-Teil der Muster-Rechnung scannen (siehe «Was nicht vollständig gesichert ist»).
-  Bis dahin bleibt der Status «Vorgeschlagen».
+* 21.12.2026 (0.6.67): erste echte Rechnungen per E-Mail mit PDF versendet. Der QR-Zahlteil
+  wurde mit einer Banking-App gelesen und eine Zahlung damit ausgeführt; das hat funktioniert.
+  Damit ist der offene Punkt «QR-Teil scannen» erledigt.
+* Weiterhin nicht gemeldet: Prüfung des fiktiven Musterzahlteils im SIX-Validierungsportal
+  und der Schriftzuordnung im PDF (siehe «Was nicht vollständig gesichert ist»).
 
 ## Kontext
 

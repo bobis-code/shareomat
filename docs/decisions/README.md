@@ -85,7 +85,7 @@ docs/decisions/ADR-NNNN-kurzbeschreibung.md
 * [ADR-0010](ADR-0010-rohdatensicherung-swisseldex-auf-netzwerkspeicher.md) —
   Rohdatensicherung der Swisseldex-Originale auf einem Netzwerkspeicher (vorgeschlagen)
 * [ADR-0011](ADR-0011-e-mail-versand-der-belege-mit-pdf.md) —
-  E-Mail-Versand der Belege mit PDF aus der eingefrorenen Fassung (vorgeschlagen)
+  E-Mail-Versand der Belege mit PDF aus der eingefrorenen Fassung
 * [ADR-0012](ADR-0012-architekturumbau-mehrere-legs-eigenstaendig-datenaufteilung.md) —
   Architekturumbau: mehrere LEGs, eigenständiger Betrieb, Aufteilung der Daten (ersetzt ADR-0008
   teilweise)

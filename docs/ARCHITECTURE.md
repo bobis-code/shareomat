@@ -460,7 +460,7 @@ Kein-Präfix-Zweig umschalten lässt. Noch nicht vollständig durchgespielt
   * `do_GET`/`do_POST` in `web/server.py` fangen grundsätzlich jede
     unerwartete Exception ab und liefern immer eine Antwort — ein
     konkreter früherer Vorfall (unbehandelte `KeyError` → 502 ohne
-    Antwort) hat das erzwungen (siehe `TODO.md`).
+    Antwort) hat das erzwungen.
   * Nebenläufigkeitsschutz: Freigabe, Stornierung und Belege laufen in
     eigenen SQLite-Transaktionen; eine Freigabe rechnet neu und verweigert,
     wenn sich die Datenbank dazwischen geändert hat (`PRAGMA data_version`).
