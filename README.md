@@ -1,7 +1,7 @@
 # Shareomat
 
-> **Closed Beta, in Erprobung mit einer echten LEG.** Eine allgemeine
-> Produktionsfreigabe gibt es noch nicht.
+> **Closed Beta, im Einsatz mit einer echten LEG.** Der erste Monat ist
+> abgerechnet. Eine allgemeine Produktionsfreigabe gibt es noch nicht.
 >
 > **Keine Gewähr für Rechnungen:** Jede Rechnung, Gutschrift und Zahlung ist
 > vor dem Versand bzw. der Auszahlung vom Benutzer selbst zu prüfen. Siehe
@@ -9,7 +9,7 @@
 
 Hallo
 
-Shareomat ist eine Abrechnungssoftware für Schweizer LEG (lokale Elektrizitätsgemeinschaften). Sie deckt den ganzen Weg ab: von den offiziellen Messdaten des Netzbetreibers über Vertrag und Monatsabrechnung bis zur Rechnung mit Schweizer QR-Zahlteil. Zurzeit wird sie mit einer echten LEG und deren Messdaten erprobt. ZEV und vZEV sind geplant, werden aber noch nicht unterstützt.
+Shareomat ist eine Abrechnungssoftware für Schweizer LEG (lokale Elektrizitätsgemeinschaften). Sie deckt den ganzen Weg ab: von den offiziellen Messdaten des Netzbetreibers über Vertrag und Monatsabrechnung bis zur Rechnung mit Schweizer QR-Zahlteil. Eine echte LEG rechnet bereits damit ab: Im Dezember 2026 gingen die ersten Rechnungen direkt aus Shareomat per E-Mail hinaus. ZEV und vZEV sind geplant, werden aber noch nicht unterstützt.
 
 Die Idee entstand, weil ich keine wirklich schlanke Lösung gefunden habe, die sich auf das Wesentliche konzentriert: die Messdaten des Netzbetreibers automatisch übernehmen und daraus nachvollziehbare Abrechnungen erstellen. Daraus ist inzwischen eine vollständige Anwendung geworden, die ich in meiner Freizeit weiterentwickle.
 
@@ -39,8 +39,10 @@ Alle Bilder zeigen eine erfundene LEG mit erfundenen Namen, Messwerten und Betr�
 | Übersicht mit Monatsabschluss | Abrechnung |
 |---|---|
 | ![Übersicht](docs/bilder/uebersicht.png) | ![Abrechnung](docs/bilder/abrechnung.png) |
-| **Auswertung der Messdaten** | **Automatik** |
-| ![Auswertung](docs/bilder/auswertung.png) | ![Automatik](docs/bilder/automatik.png) |
+| **Rechnungen und Monatsabschluss** | **Auswertung der Messdaten** |
+| ![Rechnungen](docs/bilder/rechnungen.png) | ![Auswertung](docs/bilder/auswertung.png) |
+| **Checkliste der Teilnehmer** | **Automatik** |
+| ![Checkliste](docs/bilder/checkliste.png) | ![Automatik](docs/bilder/automatik.png) |
 
 <details>
 <summary>Beispiel einer Rechnung mit QR-Zahlteil</summary>
@@ -51,15 +53,16 @@ Alle Bilder zeigen eine erfundene LEG mit erfundenen Namen, Messwerten und Betr�
 
 ## Stand der Entwicklung
 
-Über 1800 automatische Tests und mehr als 30 begründete
+Rund 2000 automatische Tests und 40 begründete
 [Architekturentscheide](docs/decisions/README.md) sichern die Entwicklung ab. Die
 ersten echten Messdaten wurden mit einem unabhängigen Programm nachgerechnet; die
-Summen stimmen mit Shareomat überein.
+Summen stimmen mit Shareomat überein. Der erste echte Monat (November 2026) ist
+abgerechnet, und der QR-Zahlteil wurde mit einer Banking-App gelesen und bezahlt.
 
 | Stand | Was |
 |---|---|
-| **Mit einer echten LEG im Einsatz** (Home-Assistant-Add-on) | Empfang und Auswertung der SDAT-Daten, Rohdatensicherung, LEG-Verwaltung und Vertrag, E-Mail-Versand |
-| **Umgesetzt, mit automatischen Tests geprüft** | Monatsabrechnung, Belege, Zahlungen, mehrere LEG, Rollen, Datenexport, automatische Sicherung, Wiederherstellung. Die erste echte Monatsabrechnung steht noch aus |
+| **Mit einer echten LEG im Einsatz** (Home-Assistant-Add-on) | Empfang und Auswertung der SDAT-Daten, Rohdatensicherung, LEG-Verwaltung und Vertrag, Monatsabrechnung, Rechnungen mit QR-Zahlteil, E-Mail-Versand |
+| **Umgesetzt, mit automatischen Tests geprüft** | Zahlungseingänge und Auszahlung, Stornobelege und Mahnungen, mehrere LEG, Rollen, Datenexport, automatische Sicherung, Wiederherstellung |
 | **In der Erprobung** | Automatik |
 | **Umgesetzt, von mir noch nicht vollständig durchgespielt** | Eigenständiger Betrieb mit Docker, nativ mit Python oder als Linux-Dienst. Rückmeldungen sind willkommen |
 | **Geplant** | ZEV und vZEV, Import von Bankdateien |
@@ -152,7 +155,9 @@ Ausführlich: [`docs/Erstes_Login.md`](docs/Erstes_Login.md) und
    Swisseldex Datahub (**System → Externe Daten → Swisseldex**).
 2. **Aufteilung:** E66 enthält je Messpunkt und Viertelstunde die gesamte
    Energie, den LEG-Anteil und den Rest. Shareomat **übernimmt diese Aufteilung,
-   wie sie ist**, und verteilt nie selbst. Die E31-Summen dienen als Kontrolle.
+   wie sie ist**, und verteilt nie selbst. Die E31 mit den Monatssummen kommt in
+   den ersten Arbeitstagen des Folgemonats. Sie bestätigt den Monat, und
+   Shareomat vergleicht die Summen damit.
 3. **Preise:** Es gelten nur die Preise der veröffentlichten Vertragsversion,
    mit den Ankündigungsfristen aus dem LEG-Mustervertrag.
 4. **Freigabe:** Die Abrechnung zeigt offene Prüfpunkte, bevor sie von Hand
